@@ -72,7 +72,7 @@ more on Julia 1.14 with the workaround, and it still timed out.
 
 ### What it shows
 
-- **Steady state:** MTK with FBDF has the lowest flight time up to N = 80 (0.0328 against 0.042 s
+- **Steady state with KLU:** MTK with FBDF has the lowest flight time up to N = 80 (0.0328 against 0.042 s
   for CasADi at N = 80). At N = 320 CasADi is 1.06 times faster (0.117 against 0.124 s). CasADi is
   about 1.6 times faster than the hand-written Julia kernel at every N, with the same step count,
   and 1.8 times faster than MTK with Rodas5P at N = 320.
@@ -123,10 +123,13 @@ compile costs are in the main tables above; the full tables are in
   320 and differ by about 1 % at N = 5 and 20 (973 against 960 steps at N = 20).
 - **Steady state is level with MTK** (102 against 102 µs per step with FBDF at N = 320, 315
   against 335 with Rodas5P), because most of each step is spent in the solver and KLU, not in the
-  model. It stays slower than the PR's CasADi variant, which has its own Rodas5P and block LU:
-  0.59 against 0.46 s of flight time at N = 1280 with FBDF.
-- **Why it is slower than the PR's CasADi:** both evaluate the same CasADi C kernels, so the
-  difference is the integrator and the linear algebra around them. With Rodas5P at N = 1280 they take
+  model. With KLU it is slower than the PR's CasADi variant, which has its own Rodas5P and block
+  LU: 0.59 against 0.46 s of flight time at N = 1280 with FBDF. With the block LU it is faster.
+- **Slower with KLU, faster with the right solver and the two fixes.** Both evaluate the same
+  CasADi C kernels, so the difference is the integrator and the linear algebra around them. With
+  the LinearSolve workaround, the block LU and FBDF, CasADi from Julia has a lower flight time than
+  the PR's CasADi at every N: 0.349 against 0.457 s at N = 1280, 0.075 against 0.117 s at
+  N = 320 (see [Block LU](#block-lu)). With KLU it is slower: with Rodas5P at N = 1280 they take
   about the same number of steps (564 against 590), but a step costs 1318 against 774 µs. A profile
   of that case puts about 70 % of a step in the linear solve: the KLU solves (40 %; Rodas5P solves 8
   times per step), the refactorization (21 %) and KLU's pivot-growth and scaling checks (about 12 %).
@@ -135,7 +138,8 @@ compile costs are in the main tables above; the full tables are in
   alone, with no pivoting or search, and runs Rodas5P in C without allocating per step. Without the
   [LinearSolve workaround](#linearsolve-workaround) the gap was larger (2142 µs per step), with about
   half of the time in LinearSolve's handling of the stored zeros. With a [block LU](#block-lu) in
-  place of KLU the step costs 892 µs.
+  place of KLU the Rodas5P step costs 892 µs, still more than in the PR's driver, so with Rodas5P
+  the PR's CasADi stays ahead (0.46 against 0.50 s); FBDF, with its cheaper steps, overtakes it.
 - **Compile cost stays flat:** 4–5 s from N = 20 to N = 1280, of which about 1.5 s is the build
   (CasADi plus the C compiler) and the rest the first solve. MTK on Julia 1.14 is cheaper only at
   N = 20 (2.6 against 3.6 s with FBDF). At N = 1280, where MTK took more than
