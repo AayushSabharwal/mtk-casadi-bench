@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run the benchmark sweep with live progress, and keep a log in results/sweep.log.
 #
-#   bin/bench [--fresh]
+#   bin/bench [--fresh | --help]
 #
+# --help    show this text
 # --fresh   move an existing results/ aside to results.old-<timestamp> first (default: append)
 #
 # Settings are passed as environment variables, for example
@@ -15,9 +16,10 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 
 case "${1:-}" in
+    -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
     --fresh) [[ -e results ]] && mv results "results.old-$(date +%Y%m%d-%H%M%S)" ;;
     "") ;;
-    *) echo "usage: bin/bench [--fresh]" >&2; exit 2 ;;
+    *) echo "usage: bin/bench [--fresh | --help]" >&2; exit 2 ;;
 esac
 mkdir -p results
 
