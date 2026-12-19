@@ -223,7 +223,9 @@ Flight time [s], with KLU → with the block LU:
 - **Reported upstream** as a comparison on
   [LinearSolve.jl#1596](https://github.com/SciML/LinearSolve.jl/issues/1596), in
   [a comment](https://github.com/SciML/LinearSolve.jl/issues/1596#issuecomment-7872003301) with
-  the µs per step for KLU, KLU without the reduction, and the block LU.
+  the µs per step for KLU, KLU without the reduction, and the block LU, and
+  [a follow-up](https://github.com/SciML/LinearSolve.jl/issues/1596#issuecomment-7872407461) with
+  the numbers for the faster 6 × 6 inverse.
 
 ### Julia 1.14
 
