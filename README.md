@@ -36,6 +36,9 @@ One round, N = 5 to 1280 masses. The full tables are in [docs/results.md](docs/r
 
 ![Time per step, flight time and compile cost against N](docs/plot.png)
 
+The plot shows the Julia variants on Julia 1.14.0-beta2 (see [Julia 1.14](#julia-114)); the tables
+below are from the Julia 1.13.5 sweep.
+
 **Flight time** (steps × time per step, in seconds, for one 5 s flight):
 
 | N | states | CasADi | Julia kernel | MTK, Rodas5P | MTK, FBDF |
@@ -73,7 +76,8 @@ One round, N = 5 to 1280 masses. The full tables are in [docs/results.md](docs/r
 ### Julia 1.14
 
 The Julia variants were run again on Julia 1.14.0-beta2 (the `1.14+opt` juliaup channel), one round,
-same settings, with the manifests still pinned to the 1.13.5 resolution. CasADi was not re-run.
+same settings, with the manifests still pinned to the 1.13.5 resolution. CasADi was not re-run: its
+rows in the 1.14 tables and plot are copied from the 1.13.5 sweep.
 Tables and plot: [docs/julia-1.14/](docs/julia-1.14/table.md).
 
 Compile cost (build + first solve, in seconds):
