@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Benchmark driver: the same chain in four variants, interleaved, one subprocess per run.
+
+    .venv/bin/python bin/bench.py            # N = 5 20 80 320 1280, 3 rounds
+    N="5 20" ROUNDS=1 .venv/bin/python bin/bench.py
+
+Variants: casadi (vendored chain.py), julia_kernel (vendored chain.jl), mtk_rodas5p and mtk_fbdf
+(mtk/chain_mtk.jl). Each run is pinned to one core, one thread. Rows are appended to
+results/results.csv as they finish, so an interrupted sweep keeps what it has.
+
+Environment: N, ROUNDS, CORE (default 2), MTK_TIMEOUT (seconds, default 1800), TIMEOUT (default
+3600, for the other variants), TOL (default 1e-6, passed to the MTK variants only).
+"""
+
+import csv
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MWE = ROOT / "vendor/symawe-casadi/scripts/kernel_mwe"
+OUT = ROOT / "results"
+FIELDS = ["round", "n", "variant", "cache", "status", "steps", "rejected", "us_per_step",
+          "flight_s", "build_s", "first_s", "tip_x", "tip_y", "tip_z", "load1", "wall_s"]
+
+NS = [int(v) for v in os.environ.get("N", "5 20 80 320 1280").split()]
+ROUNDS = int(os.environ.get("ROUNDS", "3"))
+CORE = os.environ.get("CORE", "2")
+MTK_TIMEOUT = float(os.environ.get("MTK_TIMEOUT", "1800"))
+TIMEOUT = float(os.environ.get("TIMEOUT", "3600"))
+VARIANTS = ["casadi", "julia_kernel", "mtk_rodas5p", "mtk_fbdf"]
+
+
+def replace_once(text, old, new):
+    assert text.count(old) == 1, f"expected exactly one {old!r}"
+    return text.replace(old, new)
+
+
+def timed_copies():
+    """Copies of the vendored scripts that also time the build and the first flight. The vendored
+    files stay unchanged; the added lines only call the clock around existing statements."""
+    directory = OUT / "timed"
+    directory.mkdir(parents=True, exist_ok=True)
+    py = (MWE / "chain.py").read_text()
+    py = replace_once(py, "simulator = Simulator(chain(N), DURATION, TOLERANCE, TOLERANCE)",
+                      "_b = timeit.default_timer()\n"
+                      "simulator = Simulator(chain(N), DURATION, TOLERANCE, TOLERANCE)\n"
+                      "_b = timeit.default_timer() - _b")
+    py = replace_once(py, "tip = fly()[3 * N - 3:3 * N]",
+                      "_f = timeit.default_timer()\n"
+                      "tip = fly()[3 * N - 3:3 * N]\n"
+                      "_f = timeit.default_timer() - _f")
+    py += '\nprint(f"build {_b:.3f} s, first solve {_f:.3f} s")\n'
+    jl = (MWE / "chain.jl").read_text()
+    jl = replace_once(jl, "solver = Solver(chain, 1e-6, 1e-6)",
+                      "build_seconds = time()\nsolver = Solver(chain, 1e-6, 1e-6)\n"
+                      "build_seconds = time() - build_seconds")
+    jl = replace_once(jl, "tip = fly(solver, x, 5.0)[3chain.n-2:3chain.n]",
+                      "first_seconds = time()\n"
+                      "tip = fly(solver, x, 5.0)[3chain.n-2:3chain.n]\n"
+                      "first_seconds = time() - first_seconds")
+    jl += '\nprintln("build $(round(build_seconds; digits = 3)) s, ' \
+          'first solve $(round(first_seconds; digits = 3)) s")\n'
+    (directory / "chain.py").write_text(py)
+    (directory / "chain.jl").write_text(jl)
+    return directory
+
+
+def command(variant, n, timed):
+    pin = ["taskset", "-c", CORE]
+    if variant == "casadi":
+        return pin + [str(ROOT / ".venv/bin/python"), str(timed / "chain.py"), str(n)]
+    if variant == "julia_kernel":
+        return pin + ["julia", f"--project={MWE}", str(timed / "chain.jl"), str(n)]
+    solver = variant.removeprefix("mtk_")
+    return pin + ["julia", f"--project={ROOT / 'mtk'}", str(ROOT / "mtk/chain_mtk.jl"), str(n),
+                  solver]
+
+
+def parse(output):
+    row = {}
+    if m := re.search(r"(\d+) masses.*?: (\d+) steps, (\d+) rejected", output):
+        row["steps"], row["rejected"] = int(m[2]), int(m[3])
+    if m := re.search(r"tip at t = 5 s: \[([^\]]*)\]", output):
+        x, y, z = (float(v) for v in re.split(r"[,\s]+", m[1].strip()))
+        row.update(tip_x=x, tip_y=y, tip_z=z)
+    if m := re.search(r"([\d.]+) us per step", output):
+        row["us_per_step"] = float(m[1])
+    if m := re.search(r"build ([\d.]+) s, first solve ([\d.]+) s", output):
+        row["build_s"], row["first_s"] = float(m[1]), float(m[2])
+    if "steps" in row and "us_per_step" in row:
+        row["flight_s"] = round(row["steps"] * row["us_per_step"] * 1e-6, 6)
+    return row
+
+
+def run(variant, n, rnd, timed, stopped):
+    # casadi caches its compiled kernels on disk: every round-1 run gets an empty cache, the later
+    # rounds share one that fills on first use, and a run is labelled by whether it found it empty. Julia compiles in process every time.
+    env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", JULIA_NUM_THREADS="1")
+    cache = "n/a"
+    if variant == "casadi":
+        if rnd == 1:
+            env["XDG_CACHE_HOME"] = tempfile.mkdtemp(prefix="cold_", dir=OUT)
+        else:
+            warm = OUT / "cache" / "warm"
+            env["XDG_CACHE_HOME"] = str(warm)
+        home = Path(env["XDG_CACHE_HOME"])
+        cache = "warm" if any(home.rglob("*.so")) else "cold"
+    if variant.startswith("mtk"):
+        env["TOL"] = os.environ.get("TOL", "1e-6")
+    row = dict.fromkeys(FIELDS, "")
+    row.update(round=rnd, n=n, variant=variant, cache=cache, load1=os.getloadavg()[0])
+    if variant in stopped:
+        row["status"] = f"skipped (>{stopped[variant]} at a smaller N)"
+        return row
+    limit = MTK_TIMEOUT if variant.startswith("mtk") else TIMEOUT
+    start = time.time()
+    try:
+        done = subprocess.run(command(variant, n, timed), env=env, capture_output=True, text=True,
+                              timeout=limit)
+        row["wall_s"] = round(time.time() - start, 2)
+        row.update(parse(done.stdout))
+        row["status"] = "ok" if done.returncode == 0 and row.get("steps") else "failed"
+        if row["status"] == "failed":
+            print(done.stderr[-2000:], file=sys.stderr)
+    except subprocess.TimeoutExpired:
+        row["wall_s"] = limit
+        row["status"] = "timeout"
+        stopped[variant] = f"{limit:.0f} s"
+    return row
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    timed = timed_copies()
+    path = OUT / "results.csv"
+    new = not path.exists()
+    stopped = {}
+    with path.open("a", newline="") as handle:
+        writer = csv.DictWriter(handle, FIELDS)
+        if new:
+            writer.writeheader()
+        for rnd in range(1, ROUNDS + 1):
+            for n in NS:
+                for variant in VARIANTS:
+                    row = run(variant, n, rnd, timed, stopped)
+                    writer.writerow(row)
+                    handle.flush()
+                    print(f"round {rnd} N={n:<5} {variant:<13} {row['status']:<8} "
+                          f"{row['us_per_step']!s:>7} us/step  build {row['build_s']!s:>7} s  "
+                          f"first {row['first_s']!s:>7} s  load {row['load1']:.1f}", flush=True)
+
+
+main()
