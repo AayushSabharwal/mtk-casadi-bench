@@ -114,15 +114,9 @@ counts and solutions are unchanged. Reported upstream:
 Julia bindings, without Python. CasADi maps it over the links and generates C for the right-hand
 side and the kernel Jacobians, and Julia integrates the result with the same OrdinaryDiffEq solvers
 and KLU as the MTK variants. So it has CasADi's model building, but MTK's solver. One round on
-Julia 1.13.5 (CasADiNative.jl does not support 1.14 yet), same settings; the full tables are in
-[docs/julia-1.14/table.md](docs/julia-1.14/table.md).
-
-| N | flight time [s], Rodas5P | FBDF | MTK, FBDF (1.14) | CasADi | compile [s], Rodas5P | FBDF | MTK, FBDF (1.14) | CasADi |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 20 | 0.0205 | 0.00924 | 0.00835 | 0.0112 | 4.1 | 3.6 | 2.6 | 7.7 |
-| 80 | 0.078 | 0.0336 | 0.0323 | 0.042 | 4.2 | 3.6 | 5.3 | 7.7 |
-| 320 | 0.198 | 0.124 | 0.127 | 0.117 | 4.3 | 3.7 | 20.9 | 7.7 |
-| 1280 | 0.744 | 0.592 | timeout | 0.457 | 4.8 | 4.2 | > 1800 | 8.2 |
+Julia 1.13.5 (CasADiNative.jl does not support 1.14 yet), same settings. Its flight times and
+compile costs are in the main tables above; the full tables are in
+[docs/results.md](docs/results.md).
 
 - **Same steps as MTK:** with Rodas5P the step counts and tips are the same as MTK's at every N
   where MTK finished (for example 629 steps at N = 320). With FBDF they are the same at N = 80 and
@@ -161,22 +155,15 @@ does. The solves reuse the factors until the solver passes a new matrix. The MTK
 where `mtkcompile` put each point's states, so the block LU needs no change to the model. Julia
 1.13.5, one round; MTK at N = 1280 was not run (it times out while compiling).
 
-Flight time [s], CasADi from Julia:
+Flight time [s], with KLU → with the block LU:
 
-| N | Rodas5P, KLU | Rodas5P, block LU | FBDF, KLU | FBDF, block LU | CasADi (PR) |
-|---:|---:|---:|---:|---:|---:|
-| 20 | 0.0205 | 0.0144 | 0.00924 | 0.00575 | 0.0112 |
-| 80 | 0.078 | 0.0538 | 0.0336 | 0.0201 | 0.042 |
-| 320 | 0.198 | 0.136 | 0.124 | 0.0748 | 0.117 |
-| 1280 | 0.744 | 0.503 | 0.592 | 0.349 | 0.457 |
-
-Flight time [s], MTK:
-
-| N | Rodas5P, KLU | Rodas5P, block LU | FBDF, KLU | FBDF, block LU | CasADi (PR) |
-|---:|---:|---:|---:|---:|---:|
-| 20 | 0.0205 | 0.0144 | 0.00874 | 0.00538 | 0.0112 |
-| 80 | 0.0798 | 0.0554 | 0.0328 | 0.0189 | 0.042 |
-| 320 | 0.211 | 0.144 | 0.124 | 0.0754 | 0.117 |
+| | N = 20 | N = 80 | N = 320 | N = 1280 |
+|---|---:|---:|---:|---:|
+| CasADi from Julia, Rodas5P | 0.0205 → 0.0144 | 0.078 → 0.0538 | 0.198 → 0.136 | 0.744 → 0.503 |
+| CasADi from Julia, FBDF | 0.00924 → 0.00575 | 0.0336 → 0.0201 | 0.124 → 0.0748 | 0.592 → 0.349 |
+| MTK, Rodas5P | 0.0205 → 0.0144 | 0.0798 → 0.0554 | 0.211 → 0.144 | timeout |
+| MTK, FBDF | 0.00874 → 0.00538 | 0.0328 → 0.0189 | 0.124 → 0.0754 | timeout |
+| CasADi (PR), for comparison | 0.0112 | 0.042 | 0.117 | 0.457 |
 
 - **Rodas5P:** the same steps and tips as with KLU. A step costs 1.5 times less (892 against
   1318 µs at N = 1280), but still more than in the PR's driver (774 µs), so the flight time is
