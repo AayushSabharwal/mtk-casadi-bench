@@ -1,0 +1,66 @@
+# MTK chain: the same system as vendor/symawe-casadi/scripts/kernel_mwe/chain.{py,jl}.
+# A chain of N point masses hanging from an anchor at the origin, released level, flown for 5 s at
+# abstol = reltol = 1e-6 from a first step of 1e-4 s.
+#
+#     julia --project=mtk mtk/chain_mtk.jl [masses] [rodas5p|fbdf]
+
+using ModelingToolkit, OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU
+using ModelingToolkit: t_nounits as t, D_nounits as D
+
+const REST, STIFFNESS, DAMPING, MASS = 1.0, 1e4, 50.0, 0.1
+const GRAVITY = -9.81
+const DURATION, REPEATS = 5.0, 20
+const TOLERANCE = parse(Float64, get(ENV, "TOL", "1e-6"))
+
+"""The chain as a System: states x, y, z and vx, vy, vz of points 1..n; point 0 is the anchor."""
+function chain_system(n)
+    @variables x(t)[1:n] y(t)[1:n] z(t)[1:n] vx(t)[1:n] vy(t)[1:n] vz(t)[1:n]
+    pos(k) = k == 0 ? (0.0, 0.0, 0.0) : (x[k], y[k], z[k])
+    vel(k) = k == 0 ? (0.0, 0.0, 0.0) : (vx[k], vy[k], vz[k])
+    # pull of link k (joining point k - 1 to point k) on point k - 1; point k gets minus it
+    function pull(k)
+        a, b, va, vb = pos(k - 1), pos(k), vel(k - 1), vel(k)
+        delta = b .- a
+        len = sqrt(sum(abs2, delta))
+        unit = delta ./ len
+        rate = sum((vb .- va) .* unit)
+        tension = STIFFNESS * (len - REST) + DAMPING * rate
+        return tension .* unit ./ MASS
+    end
+    pulls = [pull(k) for k in 1:n]
+    eqs = Equation[]
+    for k in 1:n
+        # point k: pulled by link k (as point b: minus) and link k + 1 (as point a: plus)
+        acc = (0.0, 0.0, GRAVITY) .- pulls[k] .+ (k < n ? pulls[k + 1] : (0.0, 0.0, 0.0))
+        push!(eqs, D(x[k]) ~ vx[k], D(y[k]) ~ vy[k], D(z[k]) ~ vz[k])
+        push!(eqs, D(vx[k]) ~ acc[1], D(vy[k]) ~ acc[2], D(vz[k]) ~ acc[3])
+    end
+    @named chain = System(eqs, t)
+    return chain, (x, y, z, vx, vy, vz)
+end
+
+n = isempty(ARGS) ? 20 : parse(Int, ARGS[1])
+solver_name = length(ARGS) > 1 ? ARGS[2] : "rodas5p"
+algorithm = solver_name == "fbdf" ? FBDF(linsolve = KLUFactorization()) :
+            solver_name == "rodas5p" ? Rodas5P(linsolve = KLUFactorization()) :
+            error("solver must be rodas5p or fbdf")
+
+build_seconds = @elapsed begin
+    sys, (x, y, z, vx, vy, vz) = chain_system(n)
+    sys = mtkcompile(sys)
+    u0 = [[x[k] => REST * k for k in 1:n]; [y[k] => 0.0 for k in 1:n]; [z[k] => 0.0 for k in 1:n];
+          [vx[k] => 0.0 for k in 1:n]; [vy[k] => 0.0 for k in 1:n]; [vz[k] => 0.0 for k in 1:n]]
+    prob = ODEProblem(sys, u0, (0.0, DURATION); jac = true, sparse = true)
+end
+
+fly() = solve(prob, algorithm; abstol = TOLERANCE, reltol = TOLERANCE, dt = 1e-4,
+              save_everystep = false)
+first_seconds = @elapsed sol = fly()
+steps, rejected = sol.stats.naccept, sol.stats.nreject
+tip = [sol[v][end][n] for v in (x, y, z)]
+seconds = minimum(@elapsed(fly()) for _ in 1:REPEATS)
+
+println("$n masses ($solver_name): $steps steps, $rejected rejected")
+println("tip at t = 5 s: ", round.(tip; digits = 9))
+println("build ", round(build_seconds; digits = 2), " s, first solve ", round(first_seconds; digits = 2), " s")
+println(round(1e6seconds / steps; digits = 1), " us per step")

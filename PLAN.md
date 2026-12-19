@@ -66,6 +66,11 @@ test/runtests.jl     tip position agrees within tolerance for N = 5 (a short run
    `mtkcompile`, `ODEProblem` with sparse Jacobian, and the same initial state and 5 s duration.
 4. Check that the tip positions agree. Fix any physics mismatch first, such as the anchor, the
    sign of damping and the gravity vector. Do not benchmark until they match.
+   Done (`mtk/chain_mtk.jl`). The tip agrees only at tight tolerance: at 1e-9, N = 5 gives
+   (3.591907477, -2.601779719) for `chain.jl` and (3.59190748, -2.601779716) for MTK Rodas5P. At the
+   benchmark tolerance of 1e-6 the solvers' error norms differ, so tips differ by about 1e-4 and the
+   step counts differ too (N = 20: 888 reference, 1035 MTK Rodas5P, 959 MTK FBDF). So compare
+   per-step cost together with total time per flight, not per-step cost alone.
 5. Write the benchmark driver, which times build, first call and steady state.
 6. Run the sweep, produce the table and plot, and write the README summary.
 
