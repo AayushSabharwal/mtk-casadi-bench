@@ -76,8 +76,10 @@ test/runtests.jl     tip position agrees within tolerance for N = 5 (a short run
 - ~~Solvers on MTK~~: decided, run both Rodas5P (same as the PR's MWE) and FBDF (what
   SymbolicAWEModels.jl uses). Report them as separate rows `mtk_rodas5p` and `mtk_fbdf`, with step
   counts, since FBDF takes many more steps than Rodas5P (29,034 against 5,033 in the PR's V3 flight).
-- Should N go to 22,000 states (about N = 3,700)? MTK build time may be hours (the PR reports 280 s
-  for the beam kite). Cap it and report the build as a lower bound.
+- ~~Sweep cap~~: decided. N stops at 1280 (7,680 states), well short of the PR's 22,000 states. Each MTK
+  build gets a 30 min wall-clock limit. If a build hits it, record `>1800 s` as a lower bound, skip that
+  variant for all larger N, and carry on with `casadi` and `julia_kernel`. A cap at N = 1280 can be
+  raised later if the MTK builds finish quickly.
 
 ## Not in scope
 The VSM, the full V3 kite, and any claim about SymbolicAWEModels.jl features.
