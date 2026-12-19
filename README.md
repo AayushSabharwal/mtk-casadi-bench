@@ -49,7 +49,8 @@ All variants that use OrdinaryDiffEq (MTK and CasADi from Julia) run with a work
 [LinearSolve.jl#1596](https://github.com/SciML/LinearSolve.jl/issues/1596) (see
 [LinearSolve workaround](#linearsolve-workaround)). All their runs were repeated with it,
 except MTK at N = 1280: those runs hit the 30 minute cap while compiling, which the workaround does
-not change, so their timeout rows are from the earlier sweep.
+not change, so their timeout rows are from the earlier sweep. MTK with FBDF at N = 1280 was run once
+more on Julia 1.14 with the workaround, and it still timed out.
 
 **Flight time** (steps × time per step, in seconds, for one 5 s flight):
 
@@ -203,8 +204,8 @@ Flight time [s], MTK:
 The Julia variants were run again on Julia 1.14.0-beta2 (the `1.14+opt` juliaup channel), one round,
 same settings, with the manifests still pinned to the 1.13.5 resolution. CasADi was not re-run: its
 rows in the 1.14 tables and plot are copied from the 1.13.5 sweep, and so are the CasADi-from-Julia
-rows. MTK at N = 1280 was not repeated with the LinearSolve workaround; its timeouts are from the
-earlier 1.14 sweep.
+rows. At N = 1280, MTK with FBDF was run again with the LinearSolve workaround and still hit the
+30 minute cap; the Rodas5P timeout is from the earlier 1.14 sweep.
 Tables and plot: [docs/julia-1.14/](docs/julia-1.14/table.md).
 
 Compile cost (build + first solve, in seconds):
@@ -218,7 +219,9 @@ Compile cost (build + first solve, in seconds):
 
 - **MTK compile cost drops a lot, but still grows steeply with N.** At N = 320 Rodas5P is 6.9 times
   cheaper (164 s to 23.9 s) and FBDF 7.6 times (158 s to 20.9 s). From N = 20 to 320 it still grows
-  8 to 9 times. At N = 1280 both MTK solvers hit the 30 minute cap in the earlier sweep.
+  8 to 9 times. At N = 1280 both MTK solvers hit the 30 minute cap; FBDF again in a rerun with the
+  LinearSolve workaround, although its compile cost at N = 320 is down to 21 s, so the growth from
+  N = 320 to 1280 is far steeper than from 80 to 320.
 - **The earlier 1.14 sweep gave 90 s for Rodas5P at N = 320.** That does not reproduce: a run now
   takes about 21 s, also with LinearSolve's default, so it is not due to the workaround. The cause
   is not known.
