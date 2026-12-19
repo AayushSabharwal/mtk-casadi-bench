@@ -1,0 +1,3 @@
+# JETLS language server settings for this workspace
+[inlay_hint.types]
+enabled = false   # hide inferred-type inlay hints in the editor
