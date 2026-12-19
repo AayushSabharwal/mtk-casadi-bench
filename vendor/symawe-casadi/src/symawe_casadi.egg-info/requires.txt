@@ -1,0 +1,10 @@
+casadi>=3.7
+numpy
+scipy
+pyyaml
+
+[figures]
+matplotlib
+
+[test]
+pytest
