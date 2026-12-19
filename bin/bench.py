@@ -8,14 +8,16 @@ Variants: casadi (vendored chain.py), julia_kernel (vendored chain.jl), mtk_roda
 (mtk/chain_mtk.jl). Only when named in VARIANTS: mtk_rodas5p_block and mtk_fbdf_block (the MTK
 model with a block LU in place of KLU), mtk_fbdf_fd (no generated Jacobian: sparse finite
 differences), mtk_fbdf_fd_block (both), julia_kernel_block (the Julia kernel with the block LU in
-place of KLU), and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU),
+place of KLU), julia_kernel_rodas5p, julia_kernel_fbdf, julia_kernel_rodas5p_block and
+julia_kernel_fbdf_block (the Julia kernel with OrdinaryDiffEq's solvers,
+julia_kernel/chain_julia_kernel.jl), and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU),
 casadi_jl_rodas5p_block and casadi_jl_fbdf_block (with the block LU)
 (casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run with `julia +1.13`). Each
 run is pinned to one core, one thread. Rows are appended to output/results/results.csv as they finish,
 so an interrupted sweep keeps what it has.
 
 Environment: N, ROUNDS, CORE (default 2), MTK_TIMEOUT (seconds, default 1800), TIMEOUT (default
-3600, for the other variants), TOL (default 1e-6, passed to the MTK and casadi_jl variants
+3600, for the other variants), TOL (default 1e-6, passed to the MTK, casadi_jl and julia_kernel_<solver> variants
 only), VARIANTS (default the first four, space separated), JULIA_OBJCACHE (default 0: Julia
 1.14's on-disk cache of compiled code off, so every run compiles from scratch).
 """
@@ -107,6 +109,11 @@ def block_lu_kernel(jl):
     return jl
 
 
+# the Julia kernel with OrdinaryDiffEq's solvers, in place of its own Rodas5P
+JULIA_KERNEL_ODE = ("julia_kernel_rodas5p", "julia_kernel_fbdf", "julia_kernel_rodas5p_block",
+                    "julia_kernel_fbdf_block")
+
+
 def command(variant, n, timed):
     pin = ["taskset", "-c", CORE]
     if variant == "casadi":
@@ -114,6 +121,10 @@ def command(variant, n, timed):
     if variant in ("julia_kernel", "julia_kernel_block"):
         script = "chain_block.jl" if variant == "julia_kernel_block" else "chain.jl"
         return pin + ["julia", f"--project={MWE}", str(timed / script), str(n)]
+    if variant in JULIA_KERNEL_ODE:
+        solver = variant.removeprefix("julia_kernel_")
+        return pin + ["julia", f"--project={ROOT / 'julia_kernel'}",
+                      str(ROOT / "julia_kernel/chain_julia_kernel.jl"), str(n), solver]
     if variant.startswith("casadi_jl_"):
         solver = variant.removeprefix("casadi_jl_")
         return pin + ["julia", "+1.13", f"--project={ROOT / 'casadi_jl'}",
@@ -157,7 +168,7 @@ def run(variant, n, rnd, timed, stopped):
             env["XDG_CACHE_HOME"] = str(warm)
         home = Path(env["XDG_CACHE_HOME"])
         cache = "warm" if any(home.rglob("*.so")) else "cold"
-    if variant.startswith(("mtk", "casadi_jl")):
+    if variant.startswith(("mtk", "casadi_jl")) or variant in JULIA_KERNEL_ODE:
         env["TOL"] = os.environ.get("TOL", "1e-6")
     row = dict.fromkeys(FIELDS, "")
     row.update(round=rnd, n=n, variant=variant, cache=cache, load1=os.getloadavg()[0])
