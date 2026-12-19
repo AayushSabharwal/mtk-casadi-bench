@@ -7,7 +7,7 @@
 Variants: casadi (vendored chain.py), julia_kernel (vendored chain.jl), mtk_rodas5p and mtk_fbdf
 (mtk/chain_mtk.jl). Only when named in VARIANTS: mtk_rodas5p_block and mtk_fbdf_block (the MTK
 model with a block LU in place of KLU), mtk_fbdf_fd (no generated Jacobian: sparse finite
-differences), and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU),
+differences), mtk_fbdf_fd_block (both), and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU),
 casadi_jl_rodas5p_block and casadi_jl_fbdf_block (with the block LU)
 (casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run with `julia +1.13`). Each
 run is pinned to one core, one thread. Rows are appended to results/results.csv as they finish,

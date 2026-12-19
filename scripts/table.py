@@ -40,7 +40,8 @@ ALL_VARIANTS = [
     ("casadi_jl_fbdf_block", "CasADi from Julia, FBDF, block LU", "#ec4647", "h"),
     ("mtk_rodas5p_block", "MTK, Rodas5P, block LU", None, None),
     ("mtk_fbdf_block", "MTK, FBDF, block LU", None, None),
-    ("mtk_fbdf_fd", "MTK, FBDF, finite-difference Jacobian", "#008a17", "X"),
+    ("mtk_fbdf_fd", "MTK, FBDF, finite-difference Jacobian", None, None),
+    ("mtk_fbdf_fd_block", "MTK, FBDF, finite-difference Jacobian, block LU", "#8e5bd8", "D"),
 ]
 VARIANTS = ALL_VARIANTS
 SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "mtk_rodas5p": "MTK Rodas5P",
@@ -49,7 +50,7 @@ SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "mtk_rodas5p": "MTK
          "casadi_jl_rodas5p_block": "CasADi-Julia Rodas5P block",
          "casadi_jl_fbdf_block": "CasADi-Julia FBDF block",
          "mtk_rodas5p_block": "MTK Rodas5P block", "mtk_fbdf_block": "MTK FBDF block",
-         "mtk_fbdf_fd": "MTK FBDF fd"}
+         "mtk_fbdf_fd": "MTK FBDF fd", "mtk_fbdf_fd_block": "MTK FBDF fd block"}
 LABEL_GAP = 10  # least vertical distance between the direct labels at the lines' ends [points]
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 
