@@ -380,6 +380,35 @@ the last two with it off:
   the calls are not made. Rodas5P with finite differences was not run: it fails at the first step
   with a `PreparationMismatchError` in the time gradient.
 
+### Code size
+
+Lines of code (without blank and comment lines, counted with `tokei`; docstrings count as code)
+of the four variants in the plot. The chain scripts also hold the timing and output of the
+benchmark.
+
+| | CasADi | Julia kernel, block LU | CasADi from Julia, FBDF, block LU | MTK, FBDF, no generated Jacobian, block LU |
+|---|---:|---:|---:|---:|
+| chain script | 54 | 192 | 155 | 78 |
+| block LU (`common/`) | – | 77 | 96 | 96 |
+| **written for the chain** | **54** | **269** | **251** | **174** |
+| the PR's package it runs through | 1,702 | – | – | – |
+| code generated at run time | C for one link, fixed size | none | C for one link, fixed size | the right-hand side for every link, about 9 KB per mass |
+
+- **The Julia kernel is self-contained.** Its 192 lines include its own Rodas5P and the planning
+  of the sparse Jacobian; it only uses ForwardDiff, KLU and StaticArrays. The block LU and the
+  change that reads the states without bounds checks are applied by `bin/bench.py` to a copy.
+- **The PR's CasADi keeps the script shortest** by putting the work in its package: the parts the
+  chain runs through are 1,114 lines of Python (`kernels.py`, `network.py`, `simulate.py`,
+  `compiled.py`, `codegen.py`, `elimination.py`, `factorization.py`) and 588 lines of C
+  (`driver.c`: its Rodas5P and block LU). Not counted are `components.py` and `vortex.py`, which
+  `kernels.py` imports for the kite. Its compiled kernel library is 414 KB, the same at every N.
+- **CasADi from Julia and MTK take their integrators from OrdinaryDiffEq** and their linear solver
+  from LinearSolve, with the block LU plugged in as a LinearSolve algorithm.
+- **MTK needs the least code written, but it is the only variant whose generated code grows with
+  N:** 0.17 MB at N = 20, 2.9 MB at N = 320 and 6.0 MB at N = 640 for the right-hand side (see
+  [Where MTK's compile time goes](#where-mtks-compile-time-goes)). That is why its compile cost
+  grows to 200 s at N = 2560, while the other three compile a fixed amount of code.
+
 ### Caveats
 
 - **One round only.** There is no estimate of the noise. The load average during the sweep was
