@@ -67,6 +67,7 @@ One round, N = 5 to 1280 masses. The full tables are in [docs/results.md](docs/r
   kernel 2–3 s. For MTK it grows with N: 15 s at N = 20, 165 s at N = 320, and at N = 1280 both
   solvers took more than the 30 minute cap. Nearly all of the growth is in the first solve (147 s of
   the 165 s at N = 320), not in `mtkcompile`.
+  This was reported upstream: [ModelingToolkit.jl#5581](https://github.com/SciML/ModelingToolkit.jl/issues/5581).
 - **Missing number:** there is no MTK steady-state cost at N = 1280, because those runs timed out.
 
 ### Caveats
