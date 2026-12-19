@@ -29,6 +29,7 @@ sparse and banded.
 | `mtk_fbdf` | the same MTK model solved with FBDF (the solver SymbolicAWEModels.jl uses) and KLU |
 | `casadi_jl_rodas5p`, `casadi_jl_fbdf` | `casadi_jl/chain_julia_casadi.jl`: the link kernel of `chain.py` in CasADi's native Julia bindings ([CasADiNative.jl](https://github.com/casadi/CasADiNative.jl) 0.2.0, CasADi 3.8.2, no Python), mapped over the links and compiled to C; Rodas5P or FBDF and KLU from OrdinaryDiffEq, as for MTK. Julia 1.13.5 (see [CasADi from Julia](#casadi-from-julia)) |
 | `casadi_jl_rodas5p_block`, `casadi_jl_fbdf_block` | the same, with a block LU written in Julia in place of KLU (see [Block LU](#block-lu)) |
+| `mtk_rodas5p_block`, `mtk_fbdf_block` | the MTK model with the same block LU in place of KLU |
 
 All runs use one core and one thread, and each run is a separate process.
 
@@ -41,7 +42,8 @@ One round, N = 5 to 1280 masses. The full tables are in [docs/results.md](docs/r
 The plot shows the Julia variants on Julia 1.14.0-beta2 (see [Julia 1.14](#julia-114)), except
 the CasADi-from-Julia variants, which run on Julia 1.13.5 only (see
 [CasADi from Julia](#casadi-from-julia)). The tables below are all from Julia 1.13.5; the two
-block-LU variants are in [Block LU](#block-lu).
+block-LU variants of CasADi from Julia are in the plot; all four block-LU variants are in
+[Block LU](#block-lu).
 
 All variants that use OrdinaryDiffEq (MTK and CasADi from Julia) run with a workaround for
 [LinearSolve.jl#1596](https://github.com/SciML/LinearSolve.jl/issues/1596) (see
@@ -82,8 +84,9 @@ not change, so their timeout rows are from the earlier sweep.
   the 164 s at N = 320), not in `mtkcompile`.
   This was reported upstream: [ModelingToolkit.jl#5581](https://github.com/SciML/ModelingToolkit.jl/issues/5581).
 - **A block LU makes the OrdinaryDiffEq solvers the fastest.** With a block LU in place of KLU,
-  CasADi from Julia with FBDF has the lowest flight time at every N: 0.349 against 0.457 s for the
-  PR's CasADi at N = 1280 (see [Block LU](#block-lu)).
+  FBDF has the lowest flight time at every N, with MTK and with CasADi from Julia alike (0.075 s
+  for both at N = 320, against 0.117 s for the PR's CasADi). At N = 1280, where only CasADi from
+  Julia ran, it is 0.349 against 0.457 s (see [Block LU](#block-lu)).
 - **Missing number:** there is no MTK steady-state cost at N = 1280, because those runs timed out.
 
 ### LinearSolve workaround
@@ -147,15 +150,17 @@ Julia 1.13.5 (CasADiNative.jl does not support 1.14 yet), same settings; the ful
 
 ### Block LU
 
-`casadi_jl_rodas5p_block` and `casadi_jl_fbdf_block` replace KLU with a block LU, a LinearSolve
-algorithm of about 100 lines in `casadi_jl/chain_julia_casadi.jl`. Each point's 6 states form a
+The `*_block` variants replace KLU with a block LU, a LinearSolve algorithm of about 100 lines in
+`common/block_lu.jl`, shared by the MTK and CasADi-from-Julia scripts. Each point's 6 states form a
 node, and each link only couples neighbouring points, so the solvers' matrix is block tridiagonal
 with dense 6 × 6 blocks. Which stored entry goes into which block is planned once. Each new matrix
 is then factored by block Gaussian elimination along the chain (StaticArrays blocks, one 6 × 6
 inverse and two block products per point), without pivoting between nodes, as the PR's `driver.c`
-does. The solves reuse the factors until the solver passes a new matrix. Julia 1.13.5, one round.
+does. The solves reuse the factors until the solver passes a new matrix. The MTK script reads
+where `mtkcompile` put each point's states, so the block LU needs no change to the model. Julia
+1.13.5, one round; MTK at N = 1280 was not run (it times out while compiling).
 
-Flight time [s]:
+Flight time [s], CasADi from Julia:
 
 | N | Rodas5P, KLU | Rodas5P, block LU | FBDF, KLU | FBDF, block LU | CasADi (PR) |
 |---:|---:|---:|---:|---:|---:|
@@ -163,6 +168,14 @@ Flight time [s]:
 | 80 | 0.078 | 0.0538 | 0.0336 | 0.0201 | 0.042 |
 | 320 | 0.198 | 0.136 | 0.124 | 0.0748 | 0.117 |
 | 1280 | 0.744 | 0.503 | 0.592 | 0.349 | 0.457 |
+
+Flight time [s], MTK:
+
+| N | Rodas5P, KLU | Rodas5P, block LU | FBDF, KLU | FBDF, block LU | CasADi (PR) |
+|---:|---:|---:|---:|---:|---:|
+| 20 | 0.0205 | 0.0144 | 0.00874 | 0.00538 | 0.0112 |
+| 80 | 0.0798 | 0.0554 | 0.0328 | 0.0189 | 0.042 |
+| 320 | 0.211 | 0.144 | 0.124 | 0.0754 | 0.117 |
 
 - **Rodas5P:** the same steps and tips as with KLU. A step costs 1.5 times less (892 against
   1318 µs at N = 1280), but still more than in the PR's driver (774 µs), so the flight time is
@@ -172,9 +185,15 @@ Flight time [s]:
 - **FBDF:** a step costs 1.7 times less (261 against 443 µs at N = 1280). FBDF takes slightly
   different steps with the block LU (1338 against 1335 at N = 1280, 959 against 973 at N = 20),
   because its Newton iterations see different rounding. Its flight time is the lowest of all
-  variants at every N, 1.3 times lower than the PR's CasADi at N = 1280 and 1.6 times at N = 320.
-- **Compile cost** is about 2 s higher than with KLU (5.4–6.5 s from N = 5 to 1280, of which
-  1.5 s is the build), for compiling the block code. It stays flat in N.
+  variants at every N where it ran, 1.3 times lower than the PR's CasADi at N = 1280 and 1.6 times
+  at N = 320.
+- **MTK gains as much.** With the block LU, MTK takes the same steps as CasADi from Julia, and a
+  step costs about the same: 59.4 against 58.9 µs with FBDF and 229 against 216 µs with Rodas5P at
+  N = 320, down from 102 and 335 µs with KLU. So with this solver too the model is not where the
+  time goes. MTK's compile cost does not change (160–166 s at N = 320), since it is in compiling
+  the first solve, not in the linear solver.
+- **Compile cost** of CasADi from Julia is about 2 s higher than with KLU (5.4–6.5 s from N = 5 to
+  1280, of which 1.5 s is the build), for compiling the block code. It stays flat in N.
 - **Only for chains.** The block LU relies on the block tridiagonal structure of this test problem
   and on diagonal blocks that dominate, so it needs no pivoting. The PR's planner handles any
   network of nodes. A kite model with a bridle would need that general plan.
@@ -239,6 +258,7 @@ julia +1.13 --project=casadi_jl -e 'using Pkg; Pkg.instantiate()'   # CasADiNati
 bin/bench --help               # options and settings
 ROUNDS=1 bin/bench --fresh     # the sweep (results/results.csv), with live progress
 ROUNDS=1 VARIANTS="casadi_jl_rodas5p casadi_jl_fbdf casadi_jl_rodas5p_block casadi_jl_fbdf_block" bin/bench   # add the casadi_jl variants
+ROUNDS=1 N="5 20 80 320" VARIANTS="mtk_rodas5p_block mtk_fbdf_block" bin/bench   # and the MTK block-LU ones
 .venv/bin/python scripts/table.py   # results/table.md and results/plot.png
 ```
 
@@ -254,11 +274,13 @@ result, each with the run count and the elapsed time:
 
 The `casadi_jl_*` variants are not in the default sweep, because they need Julia 1.13. Without
 `--fresh`, their rows are appended to the existing `results/results.csv`. `scripts/table.py`
-shows every variant that is in the CSV, so it then gives all eight side by side.
+shows every variant that is in the CSV, so it then gives all ten side by side (the plot has room for
+eight: the MTK block-LU variants are in the tables only).
 
 Each variant can also be run on its own, for example
 `julia --project=mtk mtk/chain_mtk.jl 20 fbdf` or
-`julia +1.13 --project=casadi_jl casadi_jl/chain_julia_casadi.jl 20 fbdf` (or `fbdf_block`; set `TOL=1e-9` for a
+`julia +1.13 --project=casadi_jl casadi_jl/chain_julia_casadi.jl 20 fbdf` (or `fbdf_block`, and
+likewise for MTK; set `TOL=1e-9` for a
 tighter tolerance, and `LINSOLVE_REDUCTION=auto` for LinearSolve's default handling of stored zeros,
 without the [workaround](#linearsolve-workaround)). The MTK variants run with the default `julia`;
 set `JULIAUP_CHANNEL=1.13` to run them on Julia 1.13.
@@ -269,6 +291,7 @@ set `JULIAUP_CHANNEL=1.13` to run them on Julia 1.13.
 PLAN.md                          the plan this repo followed
 mtk/chain_mtk.jl                 the MTK chain (Project.toml and Manifest.toml pin the versions)
 casadi_jl/chain_julia_casadi.jl  the chain with CasADi's native Julia bindings (Julia 1.13)
+common/block_lu.jl               the block LU, a LinearSolve algorithm used by both scripts
 vendor/symawe-casadi/            files from the PR, unchanged (see vendor/README.md for the commit)
 bin/bench, bin/bench.py          the sweep: interleaved runs, one subprocess each
 scripts/table.py                 results.csv to table and plot (only the variants in the CSV)

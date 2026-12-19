@@ -2,10 +2,13 @@
 # A chain of N point masses hanging from an anchor at the origin, released level, flown for 5 s at
 # abstol = reltol = 1e-6 from a first step of 1e-4 s.
 #
-#     julia --project=mtk mtk/chain_mtk.jl [masses] [rodas5p|fbdf]
+#     julia --project=mtk mtk/chain_mtk.jl [masses] [rodas5p|fbdf|rodas5p_block|fbdf_block]
+#
+# rodas5p and fbdf use KLU; rodas5p_block and fbdf_block the block LU of common/block_lu.jl.
 
 using ModelingToolkit, OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU
 using ModelingToolkit: t_nounits as t, D_nounits as D
+include(joinpath(@__DIR__, "..", "common", "block_lu.jl"))
 
 const REST, STIFFNESS, DAMPING, MASS = 1.0, 1e4, 50.0, 0.1
 const GRAVITY = -9.81
@@ -41,9 +44,9 @@ end
 
 n = isempty(ARGS) ? 20 : parse(Int, ARGS[1])
 solver_name = length(ARGS) > 1 ? ARGS[2] : "rodas5p"
-algorithm = solver_name == "fbdf" ? FBDF(linsolve = KLUFactorization()) :
-            solver_name == "rodas5p" ? Rodas5P(linsolve = KLUFactorization()) :
-            error("solver must be rodas5p or fbdf")
+method, linear = split(solver_name * "_klu", "_")[1:2]
+method in ("rodas5p", "fbdf") && linear in ("klu", "block") ||
+    error("solver must be rodas5p, fbdf, rodas5p_block or fbdf_block")
 
 build_seconds = @elapsed begin
     sys, (x, y, z, vx, vy, vz) = chain_system(n)
@@ -51,6 +54,11 @@ build_seconds = @elapsed begin
     u0 = [[x[k] => REST * k for k in 1:n]; [y[k] => 0.0 for k in 1:n]; [z[k] => 0.0 for k in 1:n];
           [vx[k] => 0.0 for k in 1:n]; [vy[k] => 0.0 for k in 1:n]; [vz[k] => 0.0 for k in 1:n]]
     prob = ODEProblem(sys, u0, (0.0, DURATION); jac = true, sparse = true)
+    # the nodes of the block LU: point k's position and velocity, where mtkcompile put them
+    nodes = [ModelingToolkit.SymbolicIndexingInterface.variable_index(sys, v[k])
+             for v in (x, y, z, vx, vy, vz), k in 1:n]
+    linsolve = linear == "klu" ? KLUFactorization() : BlockLU(nodes)
+    algorithm = method == "fbdf" ? FBDF(; linsolve) : Rodas5P(; linsolve)
 end
 
 # Workaround for https://github.com/SciML/LinearSolve.jl/issues/1596: LinearSolve's default
@@ -63,10 +71,10 @@ const REDUCTION_OFF = get(ENV, "LINSOLVE_REDUCTION", "off") == "off"
 function fly()
     integrator = init(prob, algorithm; abstol = TOLERANCE, reltol = TOLERANCE, dt = 1e-4,
                       save_everystep = false)
-    if REDUCTION_OFF
-        cache = integrator.cache
-        reduction = (hasproperty(cache, :linsolve) ? cache.linsolve :
-                     cache.nlsolver.cache.linsolve).sparse_reduction
+    cache = integrator.cache
+    reduction = (hasproperty(cache, :linsolve) ? cache.linsolve :
+                 cache.nlsolver.cache.linsolve).sparse_reduction
+    if REDUCTION_OFF && reduction !== nothing  # the block LU has no reduction
         reduction.pending = false
         reduction.active = false
     end

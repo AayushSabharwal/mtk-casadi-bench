@@ -5,8 +5,9 @@
     N="5 20" ROUNDS=1 .venv/bin/python bin/bench.py
 
 Variants: casadi (vendored chain.py), julia_kernel (vendored chain.jl), mtk_rodas5p and mtk_fbdf
-(mtk/chain_mtk.jl). Only when named in VARIANTS: casadi_jl_rodas5p, casadi_jl_fbdf (with KLU),
-casadi_jl_rodas5p_block and casadi_jl_fbdf_block (with a block LU)
+(mtk/chain_mtk.jl). Only when named in VARIANTS: mtk_rodas5p_block and mtk_fbdf_block (the MTK
+model with a block LU in place of KLU), and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU),
+casadi_jl_rodas5p_block and casadi_jl_fbdf_block (with the block LU)
 (casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run with `julia +1.13`). Each
 run is pinned to one core, one thread. Rows are appended to results/results.csv as they finish,
 so an interrupted sweep keeps what it has.

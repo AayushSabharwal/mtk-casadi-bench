@@ -27,7 +27,8 @@ SOURCE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "results/results.csv
 OUT = SOURCE.parent
 
 # categorical colours from the reference palette (the eight validated together), plus a marker each
-# as a second encoding. Only the variants that appear in the CSV are shown, in this order.
+# as a second encoding. Only the variants that appear in the CSV are shown, in this order. The
+# palette has eight colours: variants without one (None) are in the tables but not in the plot.
 ALL_VARIANTS = [
     ("casadi", "CasADi (C kernels)", "#257de0", "o"),
     ("julia_kernel", "Julia kernel (ForwardDiff + KLU)", "#f47230", "s"),
@@ -37,13 +38,16 @@ ALL_VARIANTS = [
     ("casadi_jl_fbdf", "CasADi from Julia, FBDF", "#d6458f", "P"),
     ("casadi_jl_rodas5p_block", "CasADi from Julia, Rodas5P, block LU", "#008a17", "X"),
     ("casadi_jl_fbdf_block", "CasADi from Julia, FBDF, block LU", "#ec4647", "h"),
+    ("mtk_rodas5p_block", "MTK, Rodas5P, block LU", None, None),
+    ("mtk_fbdf_block", "MTK, FBDF, block LU", None, None),
 ]
 VARIANTS = ALL_VARIANTS
 SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "mtk_rodas5p": "MTK Rodas5P",
          "mtk_fbdf": "MTK FBDF", "casadi_jl_rodas5p": "CasADi-Julia Rodas5P",
          "casadi_jl_fbdf": "CasADi-Julia FBDF",
          "casadi_jl_rodas5p_block": "CasADi-Julia Rodas5P block",
-         "casadi_jl_fbdf_block": "CasADi-Julia FBDF block"}
+         "casadi_jl_fbdf_block": "CasADi-Julia FBDF block",
+         "mtk_rodas5p_block": "MTK Rodas5P block", "mtk_fbdf_block": "MTK FBDF block"}
 LABEL_GAP = 10  # least vertical distance between the direct labels at the lines' ends [points]
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 
@@ -177,6 +181,8 @@ def plot(data, timeouts, ns):
         style(axis, title, ylabel)
         ends[axis] = []
         for variant, label, color, marker in VARIANTS:
+            if color is None:  # tables only
+                continue
             points = [(n, median(data, variant, n, metric)) for n in ns]
             points = [(n, v) for n, v in points if v is not None]
             if points:
