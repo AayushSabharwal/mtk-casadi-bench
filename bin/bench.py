@@ -7,7 +7,8 @@
 Variants: casadi (vendored chain.py), julia_kernel (vendored chain.jl), mtk_rodas5p and mtk_fbdf
 (mtk/chain_mtk.jl). Only when named in VARIANTS: mtk_rodas5p_block and mtk_fbdf_block (the MTK
 model with a block LU in place of KLU), mtk_fbdf_fd (no generated Jacobian: sparse finite
-differences), mtk_fbdf_fd_block (both), and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU),
+differences), mtk_fbdf_fd_block (both), julia_kernel_block (the Julia kernel with the block LU in
+place of KLU), and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU),
 casadi_jl_rodas5p_block and casadi_jl_fbdf_block (with the block LU)
 (casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run with `julia +1.13`). Each
 run is pinned to one core, one thread. Rows are appended to results/results.csv as they finish,
@@ -73,15 +74,37 @@ def timed_copies():
           'first solve $(round(first_seconds; digits = 3)) s")\n'
     (directory / "chain.py").write_text(py)
     (directory / "chain.jl").write_text(jl)
+    (directory / "chain_block.jl").write_text(block_lu_kernel(jl))
     return directory
+
+
+def block_lu_kernel(jl):
+    """The timed Julia kernel with the block LU of common/block_factors.jl in place of KLU: the
+    same Rodas5P, with the factorization and the 8 solves of each step swapped."""
+    jl = replace_once(jl, "using ForwardDiff, KLU, LinearAlgebra, SparseArrays, StaticArrays\n",
+                      "using ForwardDiff, KLU, LinearAlgebra, SparseArrays, StaticArrays\n"
+                      f"include(\"{ROOT / 'common/block_factors.jl'}\")\n")
+    jl = replace_once(jl, "factors::KLU.KLUFactorization{Float64, Int}", "factors::BlockFactors")
+    start = jl.index("    factors = KLU.KLUFactorization(system)")
+    end = jl.index("    KLU.klu_factor!(factors)\n") + len("    KLU.klu_factor!(factors)\n")
+    # node j: point j's position (3j-2:3j) and velocity (3n+3j-2:3n+3j), as in `index`
+    jl = jl[:start] + ("    factors = BlockFactors(system, [r <= 3 ? 3j - 3 + r : 3n + 3j - 6 + r "
+                       "for r in 1:6, j in 1:n])\n") + jl[end:]
+    jl = replace_once(jl, "klu!(solver.factors, solver.system)",
+                      "factor!(solver.factors, solver.system)")
+    # in place: the forward sweep reads all of b before the backward sweep writes x
+    jl = replace_once(jl, "ldiv!(solver.factors, solver.stages[k])",
+                      "solve_factored!(solver.stages[k], solver.factors, solver.stages[k])")
+    return jl
 
 
 def command(variant, n, timed):
     pin = ["taskset", "-c", CORE]
     if variant == "casadi":
         return pin + [str(ROOT / ".venv/bin/python"), str(timed / "chain.py"), str(n)]
-    if variant == "julia_kernel":
-        return pin + ["julia", f"--project={MWE}", str(timed / "chain.jl"), str(n)]
+    if variant in ("julia_kernel", "julia_kernel_block"):
+        script = "chain_block.jl" if variant == "julia_kernel_block" else "chain.jl"
+        return pin + ["julia", f"--project={MWE}", str(timed / script), str(n)]
     if variant.startswith("casadi_jl_"):
         solver = variant.removeprefix("casadi_jl_")
         return pin + ["julia", "+1.13", f"--project={ROOT / 'casadi_jl'}",

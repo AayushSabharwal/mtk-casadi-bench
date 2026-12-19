@@ -25,6 +25,7 @@ sparse and banded.
 |---|---|
 | `casadi` | the PR's `chain.py`, unchanged: CasADi compiled to C, with the PR's own Rodas5P and block LU |
 | `julia_kernel` | the PR's `chain.jl`, unchanged: a hand-written kernel, ForwardDiff, KLU and the same Rodas5P |
+| `julia_kernel_block` | the same, with the block LU in place of KLU (`bin/bench.py` swaps the factorization and the solves in a copy; see [Block LU](#block-lu)) |
 | `mtk_rodas5p` | `mtk/chain_mtk.jl`: ModelingToolkit 11.48.0, `mtkcompile`, sparse analytic Jacobian, Rodas5P and KLU from OrdinaryDiffEq |
 | `mtk_fbdf` | the same MTK model solved with FBDF (the solver SymbolicAWEModels.jl uses) and KLU |
 | `casadi_jl_rodas5p`, `casadi_jl_fbdf` | `casadi_jl/chain_julia_casadi.jl`: the link kernel of `chain.py` in CasADi's native Julia bindings ([CasADiNative.jl](https://github.com/casadi/CasADiNative.jl) 0.2.0, CasADi 3.8.2, no Python), mapped over the links and compiled to C; Rodas5P or FBDF and KLU from OrdinaryDiffEq, as for MTK. Julia 1.13.5 (see [CasADi from Julia](#casadi-from-julia)) |
@@ -205,6 +206,14 @@ Flight time [s], with KLU → with the block LU:
 - **Only for chains.** The block LU relies on the block tridiagonal structure of this test problem
   and on diagonal blocks that dominate, so it needs no pivoting. The PR's planner handles any
   network of nodes. A kite model with a bridle would need that general plan.
+- **The Julia kernel gains little.** With the block LU in place of KLU (`julia_kernel_block`,
+  Julia 1.14) it takes the same steps and reaches the same tips, but a step costs only 6 % less:
+  1158 against 1234 µs at N = 1280 (0.683 against 0.728 s of flight time; 281 against 301 µs at
+  N = 320). It calls KLU directly, without LinearSolve, so it never had the cost of the
+  reduction, and KLU's numeric refactorization is nearly as fast as the block LU here. Timed at
+  N = 1280, a step is the block factorization (408 µs, of which about 290 µs are the 1280 6 × 6
+  inverses), the 8 solves (170 µs), the 7 right-hand sides (226 µs) and the ForwardDiff Jacobian
+  (233 µs). The PR's driver does all of it in 774 µs.
 - **Reported upstream** as a comparison on
   [LinearSolve.jl#1596](https://github.com/SciML/LinearSolve.jl/issues/1596), in
   [a comment](https://github.com/SciML/LinearSolve.jl/issues/1596#issuecomment-7872003301) with
@@ -341,6 +350,7 @@ bin/bench --help               # options and settings
 ROUNDS=1 bin/bench --fresh     # the sweep (results/results.csv), with live progress
 ROUNDS=1 VARIANTS="casadi_jl_rodas5p casadi_jl_fbdf casadi_jl_rodas5p_block casadi_jl_fbdf_block" bin/bench   # add the casadi_jl variants
 ROUNDS=1 N="5 20 80 320" VARIANTS="mtk_rodas5p_block mtk_fbdf_block" bin/bench   # and the MTK block-LU ones
+ROUNDS=1 N="5 20 80 320 1280" VARIANTS="julia_kernel_block" bin/bench   # the Julia kernel with the block LU
 ROUNDS=1 N="5 20 80 320 640 1280" VARIANTS="mtk_fbdf_fd mtk_fbdf_fd_block" bin/bench   # MTK without a generated Jacobian
 .venv/bin/python scripts/table.py   # results/table.md and results/plot.png
 ```
@@ -357,7 +367,7 @@ result, each with the run count and the elapsed time:
 
 The `casadi_jl_*` variants are not in the default sweep, because they need Julia 1.13. Without
 `--fresh`, their rows are appended to the existing `results/results.csv`. `scripts/table.py`
-shows every variant that is in the CSV, so it then gives all twelve side by side. The plot shows
+shows every variant that is in the CSV, so it then gives all thirteen side by side. The plot shows
 five of them (set in `ALL_VARIANTS` in `scripts/table.py`); the others are in the tables only.
 
 Each variant can also be run on its own, for example
