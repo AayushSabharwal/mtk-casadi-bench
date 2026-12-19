@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Run the benchmark sweep with live progress, and keep a log in results/sweep.log.
+# Run the benchmark sweep with live progress, and keep a log in output/results/sweep.log.
 #
 #   bin/bench [--fresh | --help]
 #
 # --help    show this text
-# --fresh   move an existing results/ aside to results.old-<timestamp> first (default: append)
+# --fresh   move an existing output/results/ aside to output/results.old-<timestamp> first (default: append)
 #
 # Settings are passed as environment variables, for example
 #   ROUNDS=1 bin/bench --fresh
@@ -18,14 +18,14 @@ cd "$root"
 
 case "${1:-}" in
     -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
-    --fresh) [[ -e results ]] && mv results "results.old-$(date +%Y%m%d-%H%M%S)" ;;
+    --fresh) [[ -e output/results ]] && mv output/results "output/results.old-$(date +%Y%m%d-%H%M%S)" ;;
     "") ;;
     *) echo "usage: bin/bench [--fresh | --help]" >&2; exit 2 ;;
 esac
-mkdir -p results
+mkdir -p output/results
 
 python=.venv/bin/python
 [[ -x $python ]] || python=python3
 
 # grep hides a harmless sys.prefix warning of the venv; --line-buffered keeps the output live
-$python bin/bench.py 2>&1 | { grep --line-buffered -v Warning || true; } | tee -a results/sweep.log
+$python bin/bench.py 2>&1 | { grep --line-buffered -v Warning || true; } | tee -a output/results/sweep.log

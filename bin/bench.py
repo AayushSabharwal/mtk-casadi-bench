@@ -11,7 +11,7 @@ differences), mtk_fbdf_fd_block (both), julia_kernel_block (the Julia kernel wit
 place of KLU), and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU),
 casadi_jl_rodas5p_block and casadi_jl_fbdf_block (with the block LU)
 (casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run with `julia +1.13`). Each
-run is pinned to one core, one thread. Rows are appended to results/results.csv as they finish,
+run is pinned to one core, one thread. Rows are appended to output/results/results.csv as they finish,
 so an interrupted sweep keeps what it has.
 
 Environment: N, ROUNDS, CORE (default 2), MTK_TIMEOUT (seconds, default 1800), TIMEOUT (default
@@ -31,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MWE = ROOT / "vendor/symawe-casadi/scripts/kernel_mwe"
-OUT = ROOT / "results"
+OUT = ROOT / "output/results"
 FIELDS = ["round", "n", "variant", "cache", "status", "steps", "rejected", "us_per_step",
           "flight_s", "build_s", "first_s", "tip_x", "tip_y", "tip_z", "load1", "wall_s"]
 
@@ -182,7 +182,7 @@ def run(variant, n, rnd, timed, stopped):
 
 
 def main():
-    OUT.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     timed = timed_copies()
     path = OUT / "results.csv"
     new = not path.exists()

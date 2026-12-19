@@ -445,15 +445,15 @@ julia --project=vendor/symawe-casadi/scripts/kernel_mwe -e 'using Pkg; Pkg.insta
 julia +1.13 --project=casadi_jl -e 'using Pkg; Pkg.instantiate()'   # CasADiNative.jl: Julia 1.10–1.13 only
 
 bin/bench --help               # options and settings
-ROUNDS=1 bin/bench --fresh     # the sweep (results/results.csv), with live progress
+ROUNDS=1 bin/bench --fresh     # the sweep (output/results/results.csv), with live progress
 ROUNDS=1 VARIANTS="casadi_jl_rodas5p casadi_jl_fbdf casadi_jl_rodas5p_block casadi_jl_fbdf_block" bin/bench   # add the casadi_jl variants
 ROUNDS=1 N="5 20 80 320" VARIANTS="mtk_rodas5p_block mtk_fbdf_block" bin/bench   # and the MTK block-LU ones
 ROUNDS=1 N="5 20 80 320 1280" VARIANTS="julia_kernel_block" bin/bench   # the Julia kernel with the block LU, no bounds checks
 ROUNDS=1 N="5 20 80 320 640 1280" VARIANTS="mtk_fbdf_fd mtk_fbdf_fd_block" bin/bench   # MTK without a generated Jacobian
-.venv/bin/python scripts/table.py   # results/table.md and results/plot.png
+.venv/bin/python scripts/table.py   # output/results/table.md and output/results/plot.png
 ```
 
-A C compiler is needed for CasADi. The sweep writes one row per run to `results/results.csv` as it
+A C compiler is needed for CasADi. The sweep writes one row per run to `output/results/results.csv` as it
 goes, and takes a long time at the largest N because of the 30 minute cap on each MTK run
 (`MTK_TIMEOUT`). The progress shows two lines per run, one when it starts and one with its
 result, each with the run count and the elapsed time:
@@ -464,7 +464,7 @@ result, each with the run count and the elapsed time:
 ```
 
 The `casadi_jl_*` variants are not in the default sweep, because they need Julia 1.13. Without
-`--fresh`, their rows are appended to the existing `results/results.csv`. `scripts/table.py`
+`--fresh`, their rows are appended to the existing `output/results/results.csv`. `scripts/table.py`
 shows every variant that is in the CSV, so it then gives all thirteen side by side. The plot shows
 four of them (set in `ALL_VARIANTS` in `scripts/table.py`); the others are in the tables only.
 
@@ -487,6 +487,7 @@ vendor/symawe-casadi/            files from the PR, unchanged (see vendor/README
 bin/bench, bin/bench.py          the sweep: interleaved runs, one subprocess each
 scripts/table.py                 results.csv to table and plot (only the variants in the CSV)
 docs/                            the plot, tables and results.csv of the sweeps reported above
+output/                          sweep output (not in git): results/ and older runs in results.old-*/
 ```
 
 Tested with Julia 1.13.5 (the Julia variants also on 1.14.0-beta2), CasADi 3.8.2, CasADiNative.jl

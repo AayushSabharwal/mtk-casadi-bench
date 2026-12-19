@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Turn results/results.csv into results/table.md and results/plot.png.
+"""Turn output/results/results.csv into output/results/table.md and output/results/plot.png.
 
-    .venv/bin/python scripts/table.py [results/results.csv]
+    .venv/bin/python scripts/table.py [output/results/results.csv]
 
 Needs matplotlib: .venv/bin/pip install matplotlib (or the package's `figures` extra).
 
@@ -23,7 +23,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "results/results.csv"
+SOURCE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "output/results/results.csv"
 OUT = SOURCE.parent
 
 # categorical colours from the reference palette (the eight validated together), plus a marker each

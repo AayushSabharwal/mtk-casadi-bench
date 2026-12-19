@@ -54,7 +54,7 @@ mtk/Project.toml
 mtk/chain_mtk.jl     new: the MTK chain, same output format as chain.jl
 vendor/              chain.py and chain.jl copied from the PR (pin the commit hash in a comment)
 bin/run_julia        repo script (skill: create-repo-script)
-bin/bench.py         run all four variants for each N, interleaved, write results/results.csv
+bin/bench.py         run all four variants for each N, interleaved, write output/results/results.csv
 scripts/table.py     CSV to markdown table + plot
 test/runtests.jl     tip position agrees within tolerance for N = 5 (a short run)
 ```
