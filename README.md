@@ -39,25 +39,25 @@ One round, N = 5 to 1280 masses. The full tables are in [docs/results.md](docs/r
 
 The plot shows the Julia variants on Julia 1.14.0-beta2 (see [Julia 1.14](#julia-114)), except
 the two CasADi-from-Julia variants, which run on Julia 1.13.5 only (see
-[CasADi from Julia](#casadi-from-julia)). The tables below are from the Julia 1.13.5 sweep.
+[CasADi from Julia](#casadi-from-julia)). The tables below are all from Julia 1.13.5.
 
 **Flight time** (steps × time per step, in seconds, for one 5 s flight):
 
-| N | states | CasADi | Julia kernel | MTK, Rodas5P | MTK, FBDF |
-|---:|---:|---:|---:|---:|---:|
-| 20 | 120 | 0.0112 | 0.0173 | 0.0237 | 0.0113 |
-| 80 | 480 | 0.042 | 0.0673 | 0.0928 | 0.0446 |
-| 320 | 1,920 | 0.117 | 0.190 | 0.270 | 0.172 |
-| 1280 | 7,680 | 0.457 | 0.725 | timeout | timeout |
+| N | states | CasADi | Julia kernel | MTK, Rodas5P | MTK, FBDF | CasADi from Julia, Rodas5P | CasADi from Julia, FBDF |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 20 | 120 | 0.0112 | 0.0173 | 0.0237 | 0.0113 | 0.0237 | 0.0119 |
+| 80 | 480 | 0.042 | 0.0673 | 0.0928 | 0.0446 | 0.0914 | 0.0462 |
+| 320 | 1,920 | 0.117 | 0.190 | 0.270 | 0.172 | 0.252 | 0.170 |
+| 1280 | 7,680 | 0.457 | 0.725 | timeout | timeout | 1.21 | 0.780 |
 
 **Compile cost** (build + first solve, in seconds; CasADi with an empty kernel cache):
 
-| N | CasADi | Julia kernel | MTK, Rodas5P | MTK, FBDF |
-|---:|---:|---:|---:|---:|
-| 20 | 7.7 | 2.3 | 15.9 | 15.2 |
-| 80 | 7.7 | 2.4 | 29.8 | 28.3 |
-| 320 | 7.7 | 2.5 | 165 | 158 |
-| 1280 | 8.2 | 3.1 | > 1800 (timeout) | > 1800 (timeout) |
+| N | CasADi | Julia kernel | MTK, Rodas5P | MTK, FBDF | CasADi from Julia, Rodas5P | CasADi from Julia, FBDF |
+|---:|---:|---:|---:|---:|---:|---:|
+| 20 | 7.7 | 2.3 | 15.9 | 15.2 | 4.1 | 3.6 |
+| 80 | 7.7 | 2.4 | 29.8 | 28.3 | 4.2 | 3.6 |
+| 320 | 7.7 | 2.5 | 165 | 158 | 4.4 | 3.7 |
+| 1280 | 8.2 | 3.1 | > 1800 (timeout) | > 1800 (timeout) | 5.4 | 4.4 |
 
 ### What it shows
 
