@@ -30,6 +30,7 @@ sparse and banded.
 | `casadi_jl_rodas5p`, `casadi_jl_fbdf` | `casadi_jl/chain_julia_casadi.jl`: the link kernel of `chain.py` in CasADi's native Julia bindings ([CasADiNative.jl](https://github.com/casadi/CasADiNative.jl) 0.2.0, CasADi 3.8.2, no Python), mapped over the links and compiled to C; Rodas5P or FBDF and KLU from OrdinaryDiffEq, as for MTK. Julia 1.13.5 (see [CasADi from Julia](#casadi-from-julia)) |
 | `casadi_jl_rodas5p_block`, `casadi_jl_fbdf_block` | the same, with a block LU written in Julia in place of KLU (see [Block LU](#block-lu)) |
 | `mtk_rodas5p_block`, `mtk_fbdf_block` | the MTK model with the same block LU in place of KLU |
+| `mtk_fbdf_fd` | the MTK model without a generated Jacobian (`jac = false`): FBDF computes it by sparse finite differences on MTK's sparsity pattern, with KLU (see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)) |
 
 All runs use one core and one thread, and each run is a separate process.
 
@@ -39,11 +40,14 @@ One round, N = 5 to 1280 masses. The full tables are in [docs/results.md](docs/r
 
 ![Time per step, flight time and compile cost against N](docs/plot.png)
 
-The plot shows the Julia variants on Julia 1.14.0-beta2 (see [Julia 1.14](#julia-114)), except
-the CasADi-from-Julia variants, which run on Julia 1.13.5 only (see
-[CasADi from Julia](#casadi-from-julia)). MTK with FBDF has one extra point, at N = 640. The
-tables below are all from Julia 1.13.5. Of the block-LU variants they show the fastest, CasADi from
-Julia with FBDF; the plot also has it with Rodas5P, and all four are in [Block LU](#block-lu).
+The plot shows five variants: the PR's CasADi, the Julia kernel, CasADi from Julia with FBDF (with
+KLU and with the block LU, on Julia 1.13.5, see [CasADi from Julia](#casadi-from-julia)), and MTK
+with FBDF without a generated Jacobian (`mtk_fbdf_fd` on Julia 1.14, the only MTK variant that
+runs at every N, see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)). The
+Julia kernel is from Julia 1.14 (see [Julia 1.14](#julia-114)). All variants are in the tables
+of [docs/julia-1.14/](docs/julia-1.14/table.md). The tables below are all
+from Julia 1.13.5. Of the block-LU variants they show the fastest, CasADi from Julia with FBDF; all
+four are in [Block LU](#block-lu).
 
 All variants that use OrdinaryDiffEq (MTK and CasADi from Julia) run with a workaround for
 [LinearSolve.jl#1596](https://github.com/SciML/LinearSolve.jl/issues/1596) (see
@@ -84,11 +88,14 @@ more on Julia 1.14 with the workaround, and it still timed out.
   solvers took more than the 30 minute cap. Nearly all of the growth is in the first solve (147 s of
   the 164 s at N = 320), not in `mtkcompile`.
   This was reported upstream: [ModelingToolkit.jl#5581](https://github.com/SciML/ModelingToolkit.jl/issues/5581).
+  Without the generated Jacobian, and with finite differences, MTK compiles in 17 s at N = 1280
+  on Julia 1.14 (see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)).
 - **A block LU makes the OrdinaryDiffEq solvers the fastest.** With a block LU in place of KLU,
   FBDF has the lowest flight time at every N, with MTK and with CasADi from Julia alike (0.075 s
   for both at N = 320, against 0.117 s for the PR's CasADi). At N = 1280, where only CasADi from
   Julia ran, it is 0.349 against 0.457 s (see [Block LU](#block-lu)).
-- **Missing number:** there is no MTK steady-state cost at N = 1280, because those runs timed out.
+- **Missing number:** there is no MTK steady-state cost at N = 1280 with the generated Jacobian,
+  because those runs timed out. Without it (`mtk_fbdf_fd`, Julia 1.14) the flight takes 0.615 s.
 
 ### LinearSolve workaround
 
@@ -203,13 +210,13 @@ Tables and plot: [docs/julia-1.14/](docs/julia-1.14/table.md).
 
 Compile cost (build + first solve, in seconds):
 
-| N | Julia kernel 1.13 | 1.14 | MTK Rodas5P 1.13 | 1.14 | MTK FBDF 1.13 | 1.14 |
-|---:|---:|---:|---:|---:|---:|---:|
-| 20 | 2.3 | 0.7 | 15.7 | 2.8 | 15.0 | 2.6 |
-| 80 | 2.4 | 0.8 | 29.6 | 5.7 | 28.1 | 5.3 |
-| 320 | 2.5 | 0.9 | 164 | 23.9 | 158 | 20.9 |
-| 640 | – | – | – | – | – | 56.2 |
-| 1280 | 3.1 | 1.5 | > 1800 | > 1800 | > 1800 | > 1800 |
+| N | Julia kernel 1.13 | 1.14 | MTK Rodas5P 1.13 | 1.14 | MTK FBDF 1.13 | 1.14 | MTK FBDF, no generated Jacobian, 1.14 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 20 | 2.3 | 0.7 | 15.7 | 2.8 | 15.0 | 2.6 | 2.0 |
+| 80 | 2.4 | 0.8 | 29.6 | 5.7 | 28.1 | 5.3 | 2.5 |
+| 320 | 2.5 | 0.9 | 164 | 23.9 | 158 | 20.9 | 4.8 |
+| 640 | – | – | – | – | – | 56.2 | 8.5 |
+| 1280 | 3.1 | 1.5 | > 1800 | > 1800 | > 1800 | > 1800 | 17.2 |
 
 - **MTK compile cost drops a lot, but still grows steeply with N.** At N = 320 Rodas5P is 6.9 times
   cheaper (164 s to 23.9 s) and FBDF 7.6 times (158 s to 20.9 s). From N = 20 to 320 it still grows
@@ -242,17 +249,45 @@ the generated code as text.
 
 - **The Jacobian is the cost.** Its generated code is about 1,500 characters per nonzero, ten
   times the size of the right-hand side at every N (572,000 lines at N = 640). Compiling it takes
-  most of the first solve; the rest of the solver compiles in about 1 s at every N.
+  most of the first solve; the rest of the solver compiles in about 1 s at every N. Without it,
+  see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian).
 - **The code grows linearly with N, its compile time faster**, and not smoothly: 17 s at N = 160
   but 11 s at N = 320. Once compiled, both functions are fast (16 and 99 µs at N = 640).
 - **The compile time varies between runs.** One MTK FBDF run at N = 640 took 337 s for its first
   solve; three later runs, through `bin/bench` and directly, took 39–41 s, with a load average of
   0.4–1.1 and no memory pressure. The 90 s against 21 s for Rodas5P at N = 320 above looks like
   the same effect. Its cause is not known, so a single MTK compile time can be several times too
-  high, and the N = 1280 timeouts may be such cases.
+  high, and the N = 1280 timeouts with the generated Jacobian may be such cases.
 - **Not a memory-layout problem.** Per step, MTK costs the same as CasADi from Julia with its own
   state layout (59.4 against 58.9 µs at N = 320 with the block LU), so the generated code runs
   well; only compiling it is slow.
+
+### MTK without a generated Jacobian
+
+With `jac = false` (and still `sparse = true`, so MTK passes the sparsity pattern), MTK generates
+only the right-hand side, and the solver has to compute the Jacobian itself. Julia 1.14, FBDF, KLU
+with the LinearSolve workaround, one round each:
+
+| N = 640 / N = 1280 | build [s] | first solve [s] | µs per step | flight time [s] |
+|---|---:|---:|---:|---:|
+| generated Jacobian (`jac = true`) | 16.1 / – | 40.1 / > 1800 in total | 221 / – | 0.31 / timeout |
+| ForwardDiff, sparse with colouring | 5.5 / 10.2 | 42.8 / 206 | 233 / 456 | 0.32 / 0.61 |
+| finite differences (`mtk_fbdf_fd`) | 5.6 / 10.4 | 2.9 / 6.7 | 223 / 439 | 0.32 / 0.62 |
+
+- **Compiling the generated code for dual numbers costs as much as the generated Jacobian.**
+  ForwardDiff calls the right-hand side with dual numbers, so its 6 MB of generated code (at
+  N = 640) is compiled a second time, for those. With finite differences it is only compiled for
+  `Float64`, and the first solve takes seconds: MTK compiles in 17 s in total at N = 1280, where
+  it took more than 30 minutes with the generated Jacobian. `mtk_fbdf_fd` was run for all N (see
+  the compile table in [Julia 1.14](#julia-114) and [docs/julia-1.14/](docs/julia-1.14/table.md)).
+- **The steady state hardly changes.** FBDF needs only 20–60 Jacobians per flight, so the way they
+  are computed hardly matters: 439 µs per step at N = 1280 (0.615 s of flight time), against
+  443 µs for CasADi from Julia with KLU and 774 µs for the PR's CasADi. The tips agree with the
+  other variants to about 1e-6, the tolerance.
+- **Only for FBDF so far.** With finite differences the colouring does not seem to take effect:
+  each Jacobian costs about 6N calls of the right-hand side (181,769 in a flight at N = 1280),
+  against about 18 with ForwardDiff. That is cheap enough for FBDF, but Rodas5P needs a Jacobian at
+  every step, so it was not run this way. The cause was not looked into.
 
 ### Caveats
 
@@ -286,6 +321,7 @@ bin/bench --help               # options and settings
 ROUNDS=1 bin/bench --fresh     # the sweep (results/results.csv), with live progress
 ROUNDS=1 VARIANTS="casadi_jl_rodas5p casadi_jl_fbdf casadi_jl_rodas5p_block casadi_jl_fbdf_block" bin/bench   # add the casadi_jl variants
 ROUNDS=1 N="5 20 80 320" VARIANTS="mtk_rodas5p_block mtk_fbdf_block" bin/bench   # and the MTK block-LU ones
+ROUNDS=1 N="5 20 80 320 640 1280" VARIANTS="mtk_fbdf_fd" bin/bench   # MTK without a generated Jacobian
 .venv/bin/python scripts/table.py   # results/table.md and results/plot.png
 ```
 
@@ -301,14 +337,13 @@ result, each with the run count and the elapsed time:
 
 The `casadi_jl_*` variants are not in the default sweep, because they need Julia 1.13. Without
 `--fresh`, their rows are appended to the existing `results/results.csv`. `scripts/table.py`
-shows every variant that is in the CSV, so it then gives all ten side by side (the plot has room for
-eight: the MTK block-LU variants are in the tables only).
+shows every variant that is in the CSV, so it then gives all eleven side by side. The plot shows
+five of them (set in `ALL_VARIANTS` in `scripts/table.py`); the others are in the tables only.
 
 Each variant can also be run on its own, for example
-`julia --project=mtk mtk/chain_mtk.jl 20 fbdf` or
-`julia +1.13 --project=casadi_jl casadi_jl/chain_julia_casadi.jl 20 fbdf` (or `fbdf_block`, and
-likewise for MTK; set `TOL=1e-9` for a
-tighter tolerance, and `LINSOLVE_REDUCTION=auto` for LinearSolve's default handling of stored zeros,
+`julia --project=mtk mtk/chain_mtk.jl 20 fbdf` (or `fbdf_fd`, `fbdf_block`) or
+`julia +1.13 --project=casadi_jl casadi_jl/chain_julia_casadi.jl 20 fbdf` (or `fbdf_block`; set
+`TOL=1e-9` for a tighter tolerance, and `LINSOLVE_REDUCTION=auto` for LinearSolve's default handling of stored zeros,
 without the [workaround](#linearsolve-workaround)). The MTK variants run with the default `julia`;
 set `JULIAUP_CHANNEL=1.13` to run them on Julia 1.13.
 

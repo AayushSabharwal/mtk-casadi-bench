@@ -2,12 +2,19 @@
 # A chain of N point masses hanging from an anchor at the origin, released level, flown for 5 s at
 # abstol = reltol = 1e-6 from a first step of 1e-4 s.
 #
-#     julia --project=mtk mtk/chain_mtk.jl [masses] [rodas5p|fbdf|rodas5p_block|fbdf_block]
+#     julia --project=mtk mtk/chain_mtk.jl [masses] [rodas5p|fbdf][_fd][_block]
 #
-# rodas5p and fbdf use KLU; rodas5p_block and fbdf_block the block LU of common/block_lu.jl.
+# By default MTK generates the analytic sparse Jacobian (jac = true) and the solver uses KLU.
+# _fd: no generated Jacobian (jac = false); the solver computes it by sparse finite differences of
+# the generated right-hand side, on MTK's sparsity pattern. Finite differences instead of
+# ForwardDiff, because compiling MTK's generated code for dual numbers is what costs the time.
+# _block: the block LU of common/block_lu.jl in place of KLU.
 
 using ModelingToolkit, OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU
 using ModelingToolkit: t_nounits as t, D_nounits as D
+using ADTypes: AutoSparse, AutoFiniteDiff, KnownJacobianSparsityDetector
+using SparseMatrixColorings: GreedyColoringAlgorithm
+import FiniteDiff  # the backend of AutoFiniteDiff
 include(joinpath(@__DIR__, "..", "common", "block_lu.jl"))
 
 const REST, STIFFNESS, DAMPING, MASS = 1.0, 1e4, 50.0, 0.1
@@ -44,21 +51,29 @@ end
 
 n = isempty(ARGS) ? 20 : parse(Int, ARGS[1])
 solver_name = length(ARGS) > 1 ? ARGS[2] : "rodas5p"
-method, linear = split(solver_name * "_klu", "_")[1:2]
-method in ("rodas5p", "fbdf") && linear in ("klu", "block") ||
-    error("solver must be rodas5p, fbdf, rodas5p_block or fbdf_block")
+method, options... = split(solver_name, "_")
+method in ("rodas5p", "fbdf") && all(in(("fd", "block")), options) ||
+    error("solver must be rodas5p or fbdf, optionally followed by _fd and/or _block")
+finite_differences, block = "fd" in options, "block" in options
 
 build_seconds = @elapsed begin
     sys, (x, y, z, vx, vy, vz) = chain_system(n)
     sys = mtkcompile(sys)
     u0 = [[x[k] => REST * k for k in 1:n]; [y[k] => 0.0 for k in 1:n]; [z[k] => 0.0 for k in 1:n];
           [vx[k] => 0.0 for k in 1:n]; [vy[k] => 0.0 for k in 1:n]; [vz[k] => 0.0 for k in 1:n]]
-    prob = ODEProblem(sys, u0, (0.0, DURATION); jac = true, sparse = true)
+    prob = ODEProblem(sys, u0, (0.0, DURATION); jac = !finite_differences, sparse = true)
     # the nodes of the block LU: point k's position and velocity, where mtkcompile put them
     nodes = [ModelingToolkit.SymbolicIndexingInterface.variable_index(sys, v[k])
              for v in (x, y, z, vx, vy, vz), k in 1:n]
-    linsolve = linear == "klu" ? KLUFactorization() : BlockLU(nodes)
-    algorithm = method == "fbdf" ? FBDF(; linsolve) : Rodas5P(; linsolve)
+    linsolve = block ? BlockLU(nodes) : KLUFactorization()
+    # with _fd: sparse finite differences on MTK's pattern (prob.f.jac_prototype, as sparse = true)
+    autodiff = finite_differences ?
+        AutoSparse(AutoFiniteDiff(); coloring_algorithm = GreedyColoringAlgorithm(),
+                   sparsity_detector = KnownJacobianSparsityDetector(prob.f.jac_prototype)) :
+        nothing
+    algorithm = autodiff === nothing ?
+        (method == "fbdf" ? FBDF(; linsolve) : Rodas5P(; linsolve)) :
+        (method == "fbdf" ? FBDF(; linsolve, autodiff) : Rodas5P(; linsolve, autodiff))
 end
 
 # Workaround for https://github.com/SciML/LinearSolve.jl/issues/1596: LinearSolve's default

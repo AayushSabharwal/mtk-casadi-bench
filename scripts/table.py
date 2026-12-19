@@ -27,19 +27,20 @@ SOURCE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "results/results.csv
 OUT = SOURCE.parent
 
 # categorical colours from the reference palette (the eight validated together), plus a marker each
-# as a second encoding. Only the variants that appear in the CSV are shown, in this order. The
-# palette has eight colours: variants without one (None) are in the tables but not in the plot.
+# as a second encoding. Only the variants that appear in the CSV are shown, in this order. Variants
+# without a colour (None) are in the tables but not in the plot, which shows five.
 ALL_VARIANTS = [
     ("casadi", "CasADi (C kernels)", "#257de0", "o"),
     ("julia_kernel", "Julia kernel (ForwardDiff + KLU)", "#f47230", "s"),
-    ("mtk_rodas5p", "MTK, Rodas5P", "#00b894", "^"),
-    ("mtk_fbdf", "MTK, FBDF", "#f2a600", "D"),
-    ("casadi_jl_rodas5p", "CasADi from Julia, Rodas5P", "#8e5bd8", "v"),
+    ("mtk_rodas5p", "MTK, Rodas5P", None, None),
+    ("mtk_fbdf", "MTK, FBDF", None, None),
+    ("casadi_jl_rodas5p", "CasADi from Julia, Rodas5P", None, None),
     ("casadi_jl_fbdf", "CasADi from Julia, FBDF", "#d6458f", "P"),
-    ("casadi_jl_rodas5p_block", "CasADi from Julia, Rodas5P, block LU", "#008a17", "X"),
+    ("casadi_jl_rodas5p_block", "CasADi from Julia, Rodas5P, block LU", None, None),
     ("casadi_jl_fbdf_block", "CasADi from Julia, FBDF, block LU", "#ec4647", "h"),
     ("mtk_rodas5p_block", "MTK, Rodas5P, block LU", None, None),
     ("mtk_fbdf_block", "MTK, FBDF, block LU", None, None),
+    ("mtk_fbdf_fd", "MTK, FBDF, finite-difference Jacobian", "#008a17", "X"),
 ]
 VARIANTS = ALL_VARIANTS
 SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "mtk_rodas5p": "MTK Rodas5P",
@@ -47,7 +48,8 @@ SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "mtk_rodas5p": "MTK
          "casadi_jl_fbdf": "CasADi-Julia FBDF",
          "casadi_jl_rodas5p_block": "CasADi-Julia Rodas5P block",
          "casadi_jl_fbdf_block": "CasADi-Julia FBDF block",
-         "mtk_rodas5p_block": "MTK Rodas5P block", "mtk_fbdf_block": "MTK FBDF block"}
+         "mtk_rodas5p_block": "MTK Rodas5P block", "mtk_fbdf_block": "MTK FBDF block",
+         "mtk_fbdf_fd": "MTK FBDF fd"}
 LABEL_GAP = 10  # least vertical distance between the direct labels at the lines' ends [points]
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 
@@ -201,7 +203,8 @@ def plot(data, timeouts, ns):
         if metric == "compile_s":  # runs that hit the cap: only a lower bound, no breakdown
             at = defaultdict(list)
             for (name, n), cap in timeouts.items():
-                at[(n, cap)].append(name)
+                if next(v for v in VARIANTS if v[0] == name)[2] is not None:  # plotted variants only
+                    at[(n, cap)].append(name)
             for (n, cap), names in at.items():
                 for i, name in enumerate(names):
                     _, _, color, marker = next(v for v in VARIANTS if v[0] == name)
