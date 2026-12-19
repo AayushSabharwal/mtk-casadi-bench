@@ -98,6 +98,15 @@ Julia 1.13.5 (CasADiNative.jl does not support 1.14 yet), same settings; the ful
   against 432 with Rodas5P), because most of each step is spent in the solver and KLU, not in the
   model. It stays slower than the PR's CasADi variant, which has its own Rodas5P and block LU:
   0.78 against 0.46 s of flight time at N = 1280 with FBDF.
+- **Why it is slower than the PR's CasADi:** both evaluate the same CasADi C kernels, so the
+  difference is the integrator and the linear algebra around them. With Rodas5P at N = 1280 they take
+  about the same number of steps (564 against 590), but a step costs 2142 against 774 µs. The PR's
+  `factorization.py` plans the LU once on the pattern, as small dense blocks in one array, and
+  `driver.c` factors `I/(γh) - J` by dense block products alone, with no pivoting or search. KLU is
+  a general sparse LU that works entry by entry. In the PR, Rodas5P, the Jacobian assembly and the
+  solves all run in C, without allocating per step. Here Julia adds the kernel Jacobians into a
+  `SparseMatrixCSC`, and OrdinaryDiffEq's general Rodas5P does more work per stage. FBDF is cheaper
+  per step (584 µs) but takes 1335 steps. This split is read from the code, not profiled.
 - **Compile cost stays flat:** 4–5 s from N = 20 to N = 1280, of which about 1.5 s is the build
   (CasADi plus the C compiler) and the rest the first solve. MTK on Julia 1.14 is cheaper only at
   N = 20 (2.8 against 3.6 s with FBDF). At N = 1280, where MTK took more than
