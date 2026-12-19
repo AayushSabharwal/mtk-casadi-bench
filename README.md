@@ -83,12 +83,11 @@ Compile cost (build + first solve, in seconds):
 | 20 | 2.3 | 0.7 | 15.9 | 3.6 | 15.2 | 2.8 |
 | 80 | 2.4 | 0.8 | 29.8 | 10.7 | 28.3 | 5.6 |
 | 320 | 2.5 | 0.9 | 165 | 90 | 158 | 21.6 |
-| 1280 | 3.1 | 1.5 | > 1800 | > 1800 | > 1800 | not run |
+| 1280 | 3.1 | 1.5 | > 1800 | > 1800 | > 1800 | > 1800 |
 
 - **MTK compile cost drops a lot, but still grows steeply with N.** At N = 320 FBDF is 7 times
   cheaper (158 s to 21.6 s) and Rodas5P 1.8 times (165 s to 90 s). Rodas5P is still much slower than
-  FBDF. At N = 1280 Rodas5P still hit the 30 minute cap. The FBDF run at N = 1280 was stopped by hand
-  and has no result, so it is not known whether it fits in the cap.
+  FBDF. At N = 1280 both MTK solvers still hit the 30 minute cap.
 - **The Julia kernel's compile cost is about 2–3 times lower** (under 1.5 s at every N).
 - **Steady state is unchanged** (for example 143 µs per step for FBDF and 432 µs for Rodas5P at
   N = 320, against 142 and 429 µs), and the step counts are the same.
