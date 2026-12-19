@@ -9,7 +9,7 @@
 # Settings are passed as environment variables, for example
 #   ROUNDS=1 bin/bench --fresh
 #   N="5 20" ROUNDS=2 CORE=3 bin/bench
-# See bin/bench.py for the full list (N, ROUNDS, CORE, MTK_TIMEOUT, TIMEOUT, TOL).
+# See bin/bench.py for the full list (N, ROUNDS, CORE, MTK_TIMEOUT, TIMEOUT, TOL, VARIANTS).
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

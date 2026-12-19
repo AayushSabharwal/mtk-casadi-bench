@@ -27,6 +27,7 @@ sparse and banded.
 | `julia_kernel` | the PR's `chain.jl`, unchanged: a hand-written kernel, ForwardDiff, KLU and the same Rodas5P |
 | `mtk_rodas5p` | `mtk/chain_mtk.jl`: ModelingToolkit 11.48.0, `mtkcompile`, sparse analytic Jacobian, Rodas5P and KLU from OrdinaryDiffEq |
 | `mtk_fbdf` | the same MTK model solved with FBDF (the solver SymbolicAWEModels.jl uses) and KLU |
+| `casadi_jl_rodas5p`, `casadi_jl_fbdf` | `casadi_jl/chain_julia_casadi.jl`: the link kernel of `chain.py` in CasADi's native Julia bindings ([CasADiNative.jl](https://github.com/casadi/CasADiNative.jl) 0.2.0, CasADi 3.8.2, no Python), mapped over the links and compiled to C; Rodas5P or FBDF and KLU from OrdinaryDiffEq, as for MTK. Julia 1.13.5 (see [CasADi from Julia](#casadi-from-julia)) |
 
 All runs use one core and one thread, and each run is a separate process.
 
@@ -36,8 +37,9 @@ One round, N = 5 to 1280 masses. The full tables are in [docs/results.md](docs/r
 
 ![Time per step, flight time and compile cost against N](docs/plot.png)
 
-The plot shows the Julia variants on Julia 1.14.0-beta2 (see [Julia 1.14](#julia-114)); the tables
-below are from the Julia 1.13.5 sweep.
+The plot shows the Julia variants on Julia 1.14.0-beta2 (see [Julia 1.14](#julia-114)), except
+the two CasADi-from-Julia variants, which run on Julia 1.13.5 only (see
+[CasADi from Julia](#casadi-from-julia)). The tables below are from the Julia 1.13.5 sweep.
 
 **Flight time** (steps × time per step, in seconds, for one 5 s flight):
 
@@ -72,6 +74,36 @@ below are from the Julia 1.13.5 sweep.
   the 165 s at N = 320), not in `mtkcompile`.
   This was reported upstream: [ModelingToolkit.jl#5581](https://github.com/SciML/ModelingToolkit.jl/issues/5581).
 - **Missing number:** there is no MTK steady-state cost at N = 1280, because those runs timed out.
+
+### CasADi from Julia
+
+`casadi_jl/chain_julia_casadi.jl` writes the same link kernel as `chain.py` with CasADi's native
+Julia bindings, without Python. CasADi maps it over the links and generates C for the right-hand
+side and the kernel Jacobians, and Julia integrates the result with the same OrdinaryDiffEq solvers
+and KLU as the MTK variants. So it has CasADi's model building, but MTK's solver. One round on
+Julia 1.13.5 (CasADiNative.jl does not support 1.14 yet), same settings; the full tables are in
+[docs/julia-1.14/table.md](docs/julia-1.14/table.md).
+
+| N | flight time [s], Rodas5P | FBDF | MTK, FBDF (1.14) | CasADi | compile [s], Rodas5P | FBDF | MTK, FBDF (1.14) | CasADi |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 20 | 0.0237 | 0.0119 | 0.0111 | 0.0112 | 4.1 | 3.6 | 2.8 | 7.7 |
+| 80 | 0.0914 | 0.0462 | 0.0453 | 0.042 | 4.2 | 3.6 | 5.6 | 7.7 |
+| 320 | 0.252 | 0.170 | 0.174 | 0.117 | 4.4 | 3.7 | 21.6 | 7.7 |
+| 1280 | 1.21 | 0.780 | timeout | 0.457 | 5.4 | 4.4 | > 1800 | 8.2 |
+
+- **Same steps as MTK:** with Rodas5P the step counts and tips are the same as MTK's at every N
+  where MTK finished (for example 629 steps at N = 320). With FBDF they are the same at N = 80 and
+  320 and differ by about 1 % at N = 5 and 20 (974 against 960 steps at N = 20).
+- **Steady state is about level with MTK** (140 against 143 µs per step with FBDF at N = 320, 401
+  against 432 with Rodas5P), because most of each step is spent in the solver and KLU, not in the
+  model. It stays slower than the PR's CasADi variant, which has its own Rodas5P and block LU:
+  0.78 against 0.46 s of flight time at N = 1280 with FBDF.
+- **Compile cost stays flat:** 4–5 s from N = 20 to N = 1280, of which about 1.5 s is the build
+  (CasADi plus the C compiler) and the rest the first solve. MTK on Julia 1.14 is cheaper only at
+  N = 20 (2.8 against 3.6 s with FBDF). At N = 1280, where MTK took more than
+  30 minutes, it gives the first numbers for the OrdinaryDiffEq solvers.
+- **The kernel has to be mapped.** Writing the whole chain as one flat expression instead gives C
+  code that grows with N: 2.9 MB and 32 s of compiling at N = 320.
 
 ### Julia 1.14
 
@@ -123,28 +155,44 @@ python3 -m venv .venv
 .venv/bin/pip install -e vendor/symawe-casadi matplotlib
 julia --project=mtk -e 'using Pkg; Pkg.instantiate()'
 julia --project=vendor/symawe-casadi/scripts/kernel_mwe -e 'using Pkg; Pkg.instantiate()'
+julia +1.13 --project=casadi_jl -e 'using Pkg; Pkg.instantiate()'   # CasADiNative.jl: Julia 1.10–1.13 only
 
 bin/bench --help               # options and settings
 ROUNDS=1 bin/bench --fresh     # the sweep (results/results.csv), with live progress
+ROUNDS=1 VARIANTS="casadi_jl_rodas5p casadi_jl_fbdf" bin/bench   # add the casadi_jl variants
 .venv/bin/python scripts/table.py   # results/table.md and results/plot.png
 ```
 
 A C compiler is needed for CasADi. The sweep writes one row per run to `results/results.csv` as it
 goes, and takes a long time at the largest N because of the 30 minute cap on each MTK run
-(`MTK_TIMEOUT`).
+(`MTK_TIMEOUT`). The progress shows two lines per run, one when it starts and one with its
+result, each with the run count and the elapsed time:
+
+```
+[1/2 0:00:00] round 1 N=5     casadi_jl_rodas5p running ...
+[1/2 0:00:07] round 1 N=5     casadi_jl_rodas5p ok           6.4 us/step  build    1.54 s  first    2.58 s  load 0.2
+```
+
+The `casadi_jl_*` variants are not in the default sweep, because they need Julia 1.13. Without
+`--fresh`, their rows are appended to the existing `results/results.csv`. `scripts/table.py`
+shows every variant that is in the CSV, so it then gives all six side by side.
 
 Each variant can also be run on its own, for example
-`julia --project=mtk mtk/chain_mtk.jl 20 fbdf` (set `TOL=1e-9` for a tighter tolerance).
+`julia --project=mtk mtk/chain_mtk.jl 20 fbdf` or
+`julia +1.13 --project=casadi_jl casadi_jl/chain_julia_casadi.jl 20 fbdf` (set `TOL=1e-9` for a
+tighter tolerance).
 
 ## Layout
 
 ```
-PLAN.md                      the plan this repo followed
-mtk/chain_mtk.jl             the MTK chain (Project.toml and Manifest.toml pin the versions)
-vendor/symawe-casadi/        files from the PR, unchanged (see vendor/README.md for the commit)
-bin/bench, bin/bench.py      the sweep: interleaved runs, one subprocess each
-scripts/table.py             results.csv to table and plot
-docs/                        the plot and tables of the sweep reported above
+PLAN.md                          the plan this repo followed
+mtk/chain_mtk.jl                 the MTK chain (Project.toml and Manifest.toml pin the versions)
+casadi_jl/chain_julia_casadi.jl  the chain with CasADi's native Julia bindings (Julia 1.13)
+vendor/symawe-casadi/            files from the PR, unchanged (see vendor/README.md for the commit)
+bin/bench, bin/bench.py          the sweep: interleaved runs, one subprocess each
+scripts/table.py                 results.csv to table and plot (only the variants in the CSV)
+docs/                            the plot and tables of the sweep reported above
 ```
 
-Tested with Julia 1.13.5 (the Julia variants also on 1.14.0-beta2), CasADi 3.8.2 and Python 3.14.
+Tested with Julia 1.13.5 (the Julia variants also on 1.14.0-beta2), CasADi 3.8.2, CasADiNative.jl
+0.2.0 and Python 3.14.

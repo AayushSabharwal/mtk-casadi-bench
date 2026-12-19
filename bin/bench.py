@@ -5,12 +5,14 @@
     N="5 20" ROUNDS=1 .venv/bin/python bin/bench.py
 
 Variants: casadi (vendored chain.py), julia_kernel (vendored chain.jl), mtk_rodas5p and mtk_fbdf
-(mtk/chain_mtk.jl). Each run is pinned to one core, one thread. Rows are appended to
-results/results.csv as they finish, so an interrupted sweep keeps what it has.
+(mtk/chain_mtk.jl). Only when named in VARIANTS: casadi_jl_rodas5p and casadi_jl_fbdf
+(casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run with `julia +1.13`). Each
+run is pinned to one core, one thread. Rows are appended to results/results.csv as they finish,
+so an interrupted sweep keeps what it has.
 
 Environment: N, ROUNDS, CORE (default 2), MTK_TIMEOUT (seconds, default 1800), TIMEOUT (default
-3600, for the other variants), TOL (default 1e-6, passed to the MTK variants only), VARIANTS
-(default all four, space separated).
+3600, for the other variants), TOL (default 1e-6, passed to the MTK and casadi_jl variants
+only), VARIANTS (default the first four, space separated).
 """
 
 import csv
@@ -77,6 +79,10 @@ def command(variant, n, timed):
         return pin + [str(ROOT / ".venv/bin/python"), str(timed / "chain.py"), str(n)]
     if variant == "julia_kernel":
         return pin + ["julia", f"--project={MWE}", str(timed / "chain.jl"), str(n)]
+    if variant.startswith("casadi_jl_"):
+        solver = variant.removeprefix("casadi_jl_")
+        return pin + ["julia", "+1.13", f"--project={ROOT / 'casadi_jl'}",
+                      str(ROOT / "casadi_jl/chain_julia_casadi.jl"), str(n), solver]
     solver = variant.removeprefix("mtk_")
     return pin + ["julia", f"--project={ROOT / 'mtk'}", str(ROOT / "mtk/chain_mtk.jl"), str(n),
                   solver]
@@ -111,7 +117,7 @@ def run(variant, n, rnd, timed, stopped):
             env["XDG_CACHE_HOME"] = str(warm)
         home = Path(env["XDG_CACHE_HOME"])
         cache = "warm" if any(home.rglob("*.so")) else "cold"
-    if variant.startswith("mtk"):
+    if variant.startswith(("mtk", "casadi_jl")):
         env["TOL"] = os.environ.get("TOL", "1e-6")
     row = dict.fromkeys(FIELDS, "")
     row.update(round=rnd, n=n, variant=variant, cache=cache, load1=os.getloadavg()[0])
@@ -145,13 +151,23 @@ def main():
         writer = csv.DictWriter(handle, FIELDS)
         if new:
             writer.writeheader()
+        total, count, start = ROUNDS * len(NS) * len(VARIANTS), 0, time.time()
         for rnd in range(1, ROUNDS + 1):
             for n in NS:
                 for variant in VARIANTS:
+                    count += 1
+
+                    def prefix():
+                        elapsed = int(time.time() - start)
+                        clock = f"{elapsed // 3600}:{elapsed // 60 % 60:02}:{elapsed % 60:02}"
+                        return f"[{count}/{total} {clock}] round {rnd} N={n:<5} {variant:<17}"
+
+                    if variant not in stopped:
+                        print(f"{prefix()} running ...", flush=True)
                     row = run(variant, n, rnd, timed, stopped)
                     writer.writerow(row)
                     handle.flush()
-                    print(f"round {rnd} N={n:<5} {variant:<13} {row['status']:<8} "
+                    print(f"{prefix()} {row['status']:<8} "
                           f"{row['us_per_step']!s:>7} us/step  build {row['build_s']!s:>7} s  "
                           f"first {row['first_s']!s:>7} s  load {row['load1']:.1f}", flush=True)
 

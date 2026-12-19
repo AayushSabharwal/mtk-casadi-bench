@@ -26,17 +26,21 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "results/results.csv"
 OUT = SOURCE.parent
 
-# categorical slots 1-4 of the reference palette, plus a marker each as a second encoding
-VARIANTS = [
+# categorical slots 1-6 of the reference palette, plus a marker each as a second encoding. Only the
+# variants that appear in the CSV are shown, in this order.
+ALL_VARIANTS = [
     ("casadi", "CasADi (C kernels)", "#257de0", "o"),
     ("julia_kernel", "Julia kernel (ForwardDiff + KLU)", "#f47230", "s"),
     ("mtk_rodas5p", "MTK, Rodas5P", "#00b894", "^"),
     ("mtk_fbdf", "MTK, FBDF", "#f2a600", "D"),
+    ("casadi_jl_rodas5p", "CasADi from Julia, Rodas5P", "#8e5bd8", "v"),
+    ("casadi_jl_fbdf", "CasADi from Julia, FBDF", "#d6458f", "P"),
 ]
+VARIANTS = ALL_VARIANTS
 SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "mtk_rodas5p": "MTK Rodas5P",
-         "mtk_fbdf": "MTK FBDF"}
-# vertical nudge of the direct label [points], so labels of nearby lines do not collide
-NUDGE = {"casadi": 0, "julia_kernel": 0, "mtk_rodas5p": 6, "mtk_fbdf": -6}
+         "mtk_fbdf": "MTK FBDF", "casadi_jl_rodas5p": "CasADi-Julia Rodas5P",
+         "casadi_jl_fbdf": "CasADi-Julia FBDF"}
+LABEL_GAP = 10  # least vertical distance between the direct labels at the lines' ends [points]
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 
 
@@ -133,13 +137,41 @@ def style(axis, title, ylabel):
         axis.spines[side].set_color(GRID)
 
 
+def spread(values, gap):
+    """`values` (sorted) moved apart to at least `gap`, as little and as evenly as can be."""
+    placed = list(values)
+    for i in range(1, len(placed)):
+        placed[i] = max(placed[i], placed[i - 1] + gap)
+    shift = sum(p - v for p, v in zip(placed, values)) / len(values)
+    placed = [p - shift for p in placed]
+    for i in range(1, len(placed)):
+        placed[i] = max(placed[i], placed[i - 1] + gap)
+    return placed
+
+
+def label_ends(figure, axis, ends):
+    """Direct labels at the lines' ends, moved apart where lines end close together."""
+    figure.canvas.draw()  # fixes the limits and the layout, so that data maps to pixels
+    gap = LABEL_GAP * figure.dpi / 72
+    groups = defaultdict(list)
+    for variant, x, y in ends:
+        groups[x].append((axis.transData.transform((x, y))[1], variant, y))
+    for x, group in groups.items():
+        group.sort()
+        for (pixel, variant, y), placed in zip(group, spread([g[0] for g in group], gap)):
+            axis.annotate(SHORT[variant], (x, y), xytext=(8, (placed - pixel) * 72 / figure.dpi),
+                          textcoords="offset points", fontsize=8, color=TEXT, va="center")
+
+
 def plot(data, timeouts, ns):
     figure, axes = plt.subplots(1, 3, figsize=(15, 4.6), facecolor="white")
     panels = [("us_per_step", "Time per step", "µs per step"),
               ("flight_s", "Flight time (steps × time per step)", "seconds per 5 s flight"),
               ("compile_s", "Compile cost (build + first solve)", "seconds")]
+    ends = {}
     for axis, (metric, title, ylabel) in zip(axes, panels):
         style(axis, title, ylabel)
+        ends[axis] = []
         for variant, label, color, marker in VARIANTS:
             points = [(n, median(data, variant, n, metric)) for n in ns]
             points = [(n, v) for n, v in points if v is not None]
@@ -148,9 +180,7 @@ def plot(data, timeouts, ns):
                 axis.plot(x, y, color=color, marker=marker, markersize=7, linewidth=2,
                           markeredgecolor="white", markeredgewidth=1.5, label=label)
                 if len(ns) > 1:  # direct label at the line's end
-                    axis.annotate(SHORT[variant], (x[-1], y[-1]),
-                                  xytext=(8, NUDGE[variant]), textcoords="offset points",
-                                  fontsize=8, color=TEXT, va="center")
+                    ends[axis].append((variant, x[-1], y[-1]))
         if metric == "compile_s":  # runs that hit the cap: only a lower bound, no breakdown
             at = defaultdict(list)
             for (name, n), cap in timeouts.items():
@@ -169,11 +199,17 @@ def plot(data, timeouts, ns):
     figure.suptitle("Chain of N point masses, 5 s flight at tolerance 1e-6, one core",
                     x=0.01, ha="left", fontsize=12, color=TEXT)
     figure.tight_layout(rect=(0, 0, 1, 0.95))
+    for axis in axes:
+        label_ends(figure, axis, ends[axis])
+    figure.tight_layout(rect=(0, 0, 1, 0.95))  # again, to make room for the labels
     figure.savefig(OUT / "plot.png", dpi=150)
 
 
 def main():
+    global VARIANTS
     rows = load()
+    present = {row["variant"] for row in rows}
+    VARIANTS = [v for v in ALL_VARIANTS if v[0] in present]
     data, timeouts = collect(rows)
     ns = sorted({row["n"] for row in rows})
     write_table(rows, data, timeouts, ns)
