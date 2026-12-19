@@ -45,9 +45,11 @@ KLU and with the block LU, on Julia 1.13.5, see [CasADi from Julia](#casadi-from
 with FBDF without a generated Jacobian (`mtk_fbdf_fd` on Julia 1.14, the only MTK variant that
 runs at every N, see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)). The
 Julia kernel is from Julia 1.14 (see [Julia 1.14](#julia-114)). All variants are in the tables
-of [docs/julia-1.14/](docs/julia-1.14/table.md). The tables below are all
-from Julia 1.13.5. Of the block-LU variants they show the fastest, CasADi from Julia with FBDF; all
-four are in [Block LU](#block-lu).
+of [docs/julia-1.14/](docs/julia-1.14/table.md). The tables below have the same five variants
+and the same numbers as the plot, so they mix Julia versions the same way: the Julia kernel and
+MTK are from Julia 1.14, the rest from Julia 1.13.5. The MTK variants with a generated Jacobian
+(Rodas5P and FBDF), CasADi from Julia with Rodas5P and the other block-LU variants are in
+[docs/results.md](docs/results.md) and in [Block LU](#block-lu).
 
 All variants that use OrdinaryDiffEq (MTK and CasADi from Julia) run with a workaround for
 [LinearSolve.jl#1596](https://github.com/SciML/LinearSolve.jl/issues/1596) (see
@@ -58,25 +60,26 @@ more on Julia 1.14 with the workaround, and it still timed out.
 
 **Flight time** (steps × time per step, in seconds, for one 5 s flight):
 
-| N | states | CasADi | Julia kernel | MTK, Rodas5P | MTK, FBDF | CasADi from Julia, Rodas5P | CasADi from Julia, FBDF | CasADi from Julia, FBDF, block LU |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 20 | 120 | 0.0112 | 0.0173 | 0.0205 | 0.00874 | 0.0205 | 0.00924 | 0.00575 |
-| 80 | 480 | 0.042 | 0.0673 | 0.0798 | 0.0328 | 0.078 | 0.0336 | 0.0201 |
-| 320 | 1,920 | 0.117 | 0.190 | 0.211 | 0.124 | 0.198 | 0.124 | 0.0748 |
-| 1280 | 7,680 | 0.457 | 0.725 | timeout | timeout | 0.744 | 0.592 | 0.349 |
+| N | states | CasADi | Julia kernel | CasADi from Julia, FBDF | CasADi from Julia, FBDF, block LU | MTK, FBDF, no generated Jacobian |
+|---:|---:|---:|---:|---:|---:|---:|
+| 20 | 120 | 0.0112 | 0.0170 | 0.00924 | 0.00575 | 0.00865 |
+| 80 | 480 | 0.042 | 0.0663 | 0.0336 | 0.0201 | 0.0329 |
+| 320 | 1,920 | 0.117 | 0.189 | 0.124 | 0.0748 | 0.129 |
+| 1280 | 7,680 | 0.457 | 0.728 | 0.592 | 0.349 | 0.615 |
 
 **Compile cost** (build + first solve, in seconds; CasADi with an empty kernel cache):
 
-| N | CasADi | Julia kernel | MTK, Rodas5P | MTK, FBDF | CasADi from Julia, Rodas5P | CasADi from Julia, FBDF | CasADi from Julia, FBDF, block LU |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 20 | 7.7 | 2.3 | 15.7 | 15.0 | 4.1 | 3.6 | 5.5 |
-| 80 | 7.7 | 2.4 | 29.6 | 28.1 | 4.2 | 3.6 | 5.5 |
-| 320 | 7.7 | 2.5 | 164 | 158 | 4.3 | 3.7 | 5.6 |
-| 1280 | 8.2 | 3.1 | > 1800 (timeout) | > 1800 (timeout) | 4.8 | 4.2 | 5.9 |
+| N | CasADi | Julia kernel | CasADi from Julia, FBDF | CasADi from Julia, FBDF, block LU | MTK, FBDF, no generated Jacobian |
+|---:|---:|---:|---:|---:|---:|
+| 20 | 7.7 | 0.7 | 3.6 | 5.5 | 2.0 |
+| 80 | 7.7 | 0.8 | 3.6 | 5.5 | 2.5 |
+| 320 | 7.7 | 0.9 | 3.7 | 5.6 | 4.8 |
+| 1280 | 8.2 | 1.5 | 4.2 | 5.9 | 17.2 |
 
 ### What it shows
 
-- **Steady state with KLU:** MTK with FBDF has the lowest flight time up to N = 80 (0.0328 against 0.042 s
+- **Steady state with KLU** (MTK numbers with the generated Jacobian, from
+  [docs/results.md](docs/results.md)): MTK with FBDF has the lowest flight time up to N = 80 (0.0328 against 0.042 s
   for CasADi at N = 80). At N = 320 CasADi is 1.06 times faster (0.117 against 0.124 s). CasADi is
   about 1.6 times faster than the hand-written Julia kernel at every N, with the same step count,
   and 1.8 times faster than MTK with Rodas5P at N = 320.
@@ -84,7 +87,7 @@ more on Julia 1.14 with the workaround, and it still timed out.
   takes more steps from N = 80 upwards (1216 against 629 at N = 320). On total flight time it is still
   the faster of the two MTK solvers at every N, by a factor of 1.7 at N = 320.
 - **Compile cost is the largest difference.** CasADi costs about 8 s whatever N is, and the Julia
-  kernel 2–3 s. For MTK it grows with N: 16 s at N = 20, 164 s at N = 320, and at N = 1280 both
+  kernel 2–3 s on Julia 1.13.5 (0.7–1.5 s on Julia 1.14, as in the table above). For MTK with the generated Jacobian (not in the table) it grows with N: 16 s at N = 20, 164 s at N = 320, and at N = 1280 both
   solvers took more than the 30 minute cap. Nearly all of the growth is in the first solve (147 s of
   the 164 s at N = 320), not in `mtkcompile`.
   This was reported upstream: [ModelingToolkit.jl#5581](https://github.com/SciML/ModelingToolkit.jl/issues/5581).
