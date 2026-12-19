@@ -31,8 +31,8 @@ OUT = SOURCE.parent
 # without a colour (None) are in the tables but not in the plot, which shows five.
 ALL_VARIANTS = [
     ("casadi", "CasADi (C kernels)", "#257de0", "o"),
-    ("julia_kernel", "Julia kernel (ForwardDiff + KLU)", "#f47230", "s"),
-    ("julia_kernel_block", "Julia kernel, block LU", None, None),
+    ("julia_kernel", "Julia kernel (ForwardDiff + KLU)", None, None),
+    ("julia_kernel_block", "Julia kernel, block LU", "#00b894", "^"),
     ("mtk_rodas5p", "MTK, Rodas5P", None, None),
     ("mtk_fbdf", "MTK, FBDF", None, None),
     ("casadi_jl_rodas5p", "CasADi from Julia, Rodas5P", None, None),
