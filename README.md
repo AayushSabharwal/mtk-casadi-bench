@@ -38,7 +38,8 @@ All runs use one core and one thread, and each run is a separate process.
 
 ## Results
 
-One round, N = 5 to 1280 masses. The full tables are in [docs/results.md](docs/results.md).
+One round, N = 5 to 1280 masses, and 2560 for the variants in the plot. The full tables are in
+[docs/results.md](docs/results.md) (Julia 1.13.5) and [docs/julia-1.14/](docs/julia-1.14/table.md).
 
 ![Time per step, flight time and compile cost against N](docs/plot.png)
 
@@ -63,50 +64,86 @@ except MTK at N = 1280: those runs hit the 30 minute cap while compiling, which 
 not change, so their timeout rows are from the earlier sweep. MTK with FBDF at N = 1280 was run once
 more on Julia 1.14 with the workaround, and it still timed out.
 
+Julia 1.14 keeps the machine code it compiles in a cache on disk, shared by all sessions
+(`~/.julia/cache/v1.14/objcache-lmdb1`), so a run that repeats an earlier one loads its code
+instead of compiling it. `bin/bench.py` switches it off (`JULIA_OBJCACHE=0`), so the compile costs
+are those of a first run, as CasADi's with an empty kernel cache. The Julia kernel and MTK without
+a generated Jacobian were re-run that way for all N; the MTK runs with the generated Jacobian on
+Julia 1.14 were not, so their compile costs are with the cache on (see [Julia 1.14](#julia-114)).
+
 **Flight time** (steps × time per step, in seconds, for one 5 s flight):
 
-| N | states | CasADi | Julia kernel, block LU | CasADi from Julia, FBDF, block LU | MTK, FBDF, no generated Jacobian, block LU |
+| N | states | CasADi [s] | Julia kernel, block LU [s] | CasADi from Julia, FBDF, block LU [s] | MTK, FBDF, no generated Jacobian, block LU [s] |
 |---:|---:|---:|---:|---:|---:|
 | 20 | 120 | 0.0112 | 0.0101 | 0.00518 | 0.00480 |
-| 80 | 480 | 0.042 | 0.0383 | 0.0189 | 0.0178 |
-| 320 | 1,920 | 0.117 | 0.110 | 0.0691 | 0.0711 |
-| 1280 | 7,680 | 0.457 | 0.436 | 0.340 | 0.361 |
+| 80 | 480 | 0.042 | 0.0384 | 0.0189 | 0.0178 |
+| 320 | 1,920 | 0.117 | 0.112 | 0.0691 | 0.0709 |
+| 1280 | 7,680 | 0.457 | 0.437 | 0.340 | 0.361 |
+| 2560 | 15,360 | 0.852 | 0.791 | 0.682 | 0.680 |
 
 **Compile cost** (build + first solve, in seconds; CasADi with an empty kernel cache):
 
-| N | CasADi | Julia kernel, block LU | CasADi from Julia, FBDF, block LU | MTK, FBDF, no generated Jacobian, block LU |
+| N | CasADi [s] | Julia kernel, block LU [s] | CasADi from Julia, FBDF, block LU [s] | MTK, FBDF, no generated Jacobian, block LU [s] |
 |---:|---:|---:|---:|---:|
-| 20 | 7.7 | 0.8 | 4.4 | 2.1 |
-| 80 | 7.7 | 0.8 | 4.5 | 2.6 |
-| 320 | 7.7 | 0.9 | 4.5 | 4.9 |
-| 1280 | 8.2 | 1.2 | 5.0 | 17.1 |
+| 20 | 7.7 | 2.0 | 4.4 | 4.9 |
+| 80 | 7.7 | 2.0 | 4.5 | 5.8 |
+| 320 | 7.7 | 2.1 | 4.5 | 9.9 |
+| 1280 | 8.2 | 2.4 | 5.0 | 46.8 |
+| 2560 | 8.9 | 2.8 | 5.2 | 200 |
+
+What the compile cost includes: every run is a new process, so it is not a warm Julia session
+(and Revise plays no part). The clock starts after the packages are loaded. **Build** is the setup
+of the model and the solver: for MTK `mtkcompile` and `ODEProblem`, for CasADi building the
+kernels and compiling them to C. **First solve** is the first 5 s flight, which compiles the
+solver and model code that this problem needs and that the packages' precompiled images do not
+hold. Not included are starting Julia or Python (about 0.1 s and 0.01 s) and loading the
+packages (`using` and `import`), which add, measured the same way on one core:
+
+| | MTK | CasADi from Julia | Julia kernel | CasADi (Python) |
+|---|---:|---:|---:|---:|
+| start and load the packages [s] | 2.5 | 2.7 | 0.6 | 0.1 |
+
+In a session that has already solved the model once, a second solve compiles nothing. After
+changing N, the Julia kernel compiles nothing either, since N is only a value at run time, while
+MTK generates and compiles new code for the new model.
 
 ### What it shows
 
-- **Steady state with KLU** (MTK numbers with the generated Jacobian, from
-  [docs/results.md](docs/results.md)): MTK with FBDF has the lowest flight time up to N = 80 (0.0328 against 0.042 s
-  for CasADi at N = 80). At N = 320 CasADi is 1.06 times faster (0.117 against 0.124 s). CasADi is
-  about 1.6 times faster than the hand-written Julia kernel at every N, with the same step count,
-  and 1.8 times faster than MTK with Rodas5P at N = 320.
-- **FBDF against Rodas5P on MTK:** FBDF is cheaper per step (102 against 335 µs at N = 320), but
-  takes more steps from N = 80 upwards (1216 against 629 at N = 320). On total flight time it is still
-  the faster of the two MTK solvers at every N, by a factor of 1.7 at N = 320.
-- **Compile cost is the largest difference.** CasADi costs about 8 s whatever N is, and the Julia
-  kernel 2–3 s on Julia 1.13.5 (0.7–1.5 s on Julia 1.14; 0.8–1.2 s with the block LU, as in the table above). For MTK with the generated Jacobian (not in the table) it grows with N: 16 s at N = 20, 164 s at N = 320, and at N = 1280 both
-  solvers took more than the 30 minute cap. Nearly all of the growth is in the first solve (147 s of
-  the 164 s at N = 320), not in `mtkcompile`.
-  This was reported upstream: [ModelingToolkit.jl#5581](https://github.com/SciML/ModelingToolkit.jl/issues/5581).
-  Without the generated Jacobian, and with finite differences, MTK compiles in 17 s at N = 1280
-  on Julia 1.14 (see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)).
-- **A block LU makes the OrdinaryDiffEq solvers the fastest.** With a block LU in place of KLU,
-  FBDF has the lowest flight time at every N, with MTK and with CasADi from Julia alike (0.069 to
-  0.071 s at N = 320, against 0.117 s for the PR's CasADi). At N = 1280 it is 0.340 s for CasADi
-  from Julia and 0.361 s for MTK without a generated Jacobian, against 0.457 s. With Rodas5P,
-  CasADi from Julia is faster too (0.378 s), and so is the Julia kernel with the block LU and
-  without bounds checks in its right-hand side (0.436 s) (see [Block LU](#block-lu)).
-- **Missing number:** there is no MTK steady-state cost at N = 1280 with the generated Jacobian,
-  because those runs timed out. Without it (`mtk_fbdf_fd`, Julia 1.14) the flight takes 0.615 s,
-  and 0.361 s with the block LU (`mtk_fbdf_fd_block`).
+- **With a block LU, the OrdinaryDiffEq solvers are the fastest.** FBDF with the block LU in place
+  of KLU has the lowest flight time at every N, with CasADi from Julia and with MTK without a
+  generated Jacobian alike: 2.2–2.3 times lower than the PR's CasADi at N = 20, 1.7 times at N = 320,
+  1.3 times at N = 1280 and 1.25 times at N = 2560 (0.682 and 0.680 against 0.852 s). FBDF takes
+  more steps than the PR's Rodas5P (1322 against 536 at N = 2560), but each costs a third as much
+  (516 against 1590 µs). See [Block LU](#block-lu).
+- **The model code is not where the time goes.** With the same solver and linear algebra, MTK's
+  generated right-hand side and CasADi's compiled kernels cost the same per step (56.5 against
+  56.7 µs at N = 320 with FBDF and the block LU). The differences come from the integrator and
+  the linear algebra around them.
+- **The Julia kernel, with two changes, beats the PR's CasADi with the same algorithm.** Both run
+  the same Rodas5P and take the same steps. The PR's `chain.jl` with KLU is about 1.6 times slower
+  than the PR's CasADi at every N. With the block LU and without bounds checks when the right-hand
+  side reads the states, it is 4–10 % faster from N = 20 on (0.112 against 0.117 s at N = 320, 0.791 against 0.852 s
+  at N = 2560). See [Block LU](#block-lu).
+- **With KLU, the OrdinaryDiffEq solvers are level with or slower than the PR's CasADi:** MTK with
+  FBDF 0.124 against 0.117 s at N = 320, CasADi from Julia with FBDF 0.592 against 0.457 s at
+  N = 1280. Part of that was LinearSolve dropping the stored zeros of the matrix, which cost
+  22–39 % per step and is switched off here (see [LinearSolve workaround](#linearsolve-workaround)).
+  With KLU, FBDF is faster than Rodas5P on MTK (by 1.7 times at N = 320): its steps are cheaper
+  (102 against 335 µs) though it takes more of them (1216 against 629).
+- **Compile cost is the largest difference, and it is MTK's.** CasADi costs 8–9 s at every N,
+  CasADi from Julia 4–5 s and the Julia kernel 2–3 s, all nearly flat in N. MTK grows faster than
+  N. With the generated Jacobian it took 16 s at N = 20 and 164 s at N = 320 on Julia 1.13.5, and
+  more than the 30 minute cap at N = 1280, nearly all of it compiling the Jacobian in the first
+  solve; reported as [ModelingToolkit.jl#5581](https://github.com/SciML/ModelingToolkit.jl/issues/5581).
+  Without it, with finite differences, MTK runs at every N, but compiles in 10 s at N = 320, 47 s
+  at N = 1280 and 200 s at N = 2560 (Julia 1.14), more than CasADi from N = 320 on (see
+  [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)).
+- **Julia 1.14 caches compiled code on disk.** A run that repeats an earlier one loads its code
+  and compiles several times faster (MTK at N = 1280: 18 against 47 s). All compile costs here are
+  with the cache off, except those of the Julia 1.14 MTK runs with the generated Jacobian (see
+  [Julia 1.14](#julia-114)).
+- **Missing numbers:** MTK with the generated Jacobian has no steady-state numbers at N = 1280 and
+  above, because those runs timed out while compiling.
 
 ### LinearSolve workaround
 
@@ -190,8 +227,8 @@ Flight time [s], with KLU → with the block LU:
 | CasADi from Julia, FBDF | 0.00924 → 0.00518 | 0.0336 → 0.0189 | 0.124 → 0.0691 | 0.592 → 0.340 |
 | MTK, Rodas5P | 0.0201 → 0.0107 | 0.0810 → 0.0427 | 0.209 → 0.114 | timeout |
 | MTK, FBDF | 0.00835 → 0.00451 | 0.0323 → 0.0175 | 0.127 → 0.0689 | timeout |
-| MTK, FBDF, no generated Jacobian | 0.00865 → 0.00480 | 0.0329 → 0.0178 | 0.129 → 0.0711 | 0.615 → 0.361 |
-| Julia kernel (its own Rodas5P), see below | 0.0170 → 0.0101 | 0.0663 → 0.0383 | 0.189 → 0.110 | 0.728 → 0.436 |
+| MTK, FBDF, no generated Jacobian | 0.00846 → 0.00480 | 0.0327 → 0.0178 | 0.128 → 0.0709 | 0.616 → 0.361 |
+| Julia kernel (its own Rodas5P), see below | 0.0170 → 0.0101 | 0.0659 → 0.0384 | 0.189 → 0.112 | 0.727 → 0.437 |
 | CasADi (PR), for comparison | 0.0112 | 0.042 | 0.117 | 0.457 |
 
 - **Rodas5P:** the same steps and tips as with KLU. With CasADi from Julia a step costs 2.0 times
@@ -215,12 +252,12 @@ Flight time [s], with KLU → with the block LU:
   and on diagonal blocks that dominate, so it needs no pivoting. The PR's planner handles any
   network of nodes. A kite model with a bridle would need that general plan.
 - **The Julia kernel, with two changes, is faster than the PR's CasADi.** `julia_kernel_block`
-  takes the same steps and reaches the same tips as the PR's `chain.jl`, at 739 against 1234 µs
-  per step at N = 1280 (0.436 against 0.728 s of flight time), and 174 against 300 µs at N = 320;
+  takes the same steps and reaches the same tips as the PR's `chain.jl`, at 741 against 1233 µs
+  per step at N = 1280 (0.437 against 0.727 s of flight time), and 178 against 300 µs at N = 320;
   the PR's CasADi takes 774 and 185 µs. Two changes, made by `bin/bench.py` in a copy:
   - **The block LU** in place of KLU: 1234 → 906 µs at N = 1280. The kernel calls KLU directly,
     without LinearSolve, so it never had the cost of the reduction.
-  - **No bounds checks when the right-hand side reads the states:** 906 → 739 µs. `point` reads a
+  - **No bounds checks when the right-hand side reads the states:** 906 → 741 µs. `point` reads a
     point's three states with an `SVector` of indices, `x[index(i, offset)]`, and that indexing
     keeps its bounds checks even under `@inbounds`; they cost 2/3 of each right-hand side (32
     against 11 µs at N = 1280, 7 per Rodas5P step). Reading the three states one by one
@@ -245,29 +282,30 @@ same settings, with the manifests still pinned to the 1.13.5 resolution. CasADi 
 rows in the 1.14 tables and plot are copied from the 1.13.5 sweep, and so are the CasADi-from-Julia
 rows. At N = 1280, MTK with FBDF was run again with the LinearSolve workaround and still hit the
 30 minute cap; the Rodas5P timeout is from the earlier 1.14 sweep. MTK with FBDF was also run at
-N = 640.
+N = 640. These MTK runs with the generated Jacobian had Julia 1.14's code cache on (see
+[Results](#results)), so a run at an N that had been run before loaded part of its code; the
+Julia kernel and MTK without a generated Jacobian were re-run with the cache off, at N = 5 to 2560.
 Tables and plot: [docs/julia-1.14/](docs/julia-1.14/table.md).
 
 Compile cost (build + first solve, in seconds):
 
-| N | Julia kernel 1.13 | 1.14 | MTK Rodas5P 1.13 | 1.14 | MTK FBDF 1.13 | 1.14 | MTK FBDF, no generated Jacobian, 1.14 | the same, block LU, 1.14 |
+| N | Julia kernel 1.13 [s] | 1.14 [s] | MTK Rodas5P 1.13 [s] | 1.14, cache on [s] | MTK FBDF 1.13 [s] | 1.14, cache on [s] | MTK FBDF, no generated Jacobian, 1.14 [s] | the same, block LU, 1.14 [s] |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 20 | 2.3 | 0.7 | 15.7 | 2.8 | 15.0 | 2.6 | 2.0 | 2.1 |
-| 80 | 2.4 | 0.8 | 29.6 | 5.7 | 28.1 | 5.3 | 2.5 | 2.6 |
-| 320 | 2.5 | 0.9 | 164 | 23.9 | 158 | 20.9 | 4.8 | 4.9 |
-| 640 | – | – | – | – | – | 56.2 | 8.5 | 8.5 |
-| 1280 | 3.1 | 1.5 | > 1800 | > 1800 | > 1800 | > 1800 | 17.2 | 17.1 |
+| 20 | 2.3 | 1.7 | 15.7 | 2.8 | 15.0 | 2.6 | 4.6 | 4.9 |
+| 80 | 2.4 | 1.7 | 29.6 | 5.7 | 28.1 | 5.3 | 5.4 | 5.8 |
+| 320 | 2.5 | 1.9 | 164 | 23.9 | 158 | 20.9 | 9.6 | 9.9 |
+| 640 | – | 2.1 | – | – | – | 56.2 | 15.7 | 16.2 |
+| 1280 | 3.1 | 2.4 | > 1800 | > 1800 | > 1800 | > 1800 | 47.4 | 46.8 |
+| 2560 | – | 3.1 | – | – | – | – | 200 | 200 |
 
-- **MTK compile cost drops a lot, but still grows steeply with N.** At N = 320 Rodas5P is 6.9 times
-  cheaper (164 s to 23.9 s) and FBDF 7.6 times (158 s to 20.9 s). From N = 20 to 320 it still grows
-  8 to 9 times. With FBDF it is 56 s at N = 640, 2.7 times the cost at N = 320. At N = 1280 both
-  MTK solvers hit the 30 minute cap, FBDF again in a rerun with the LinearSolve workaround. If the
-  growth from 320 to 640 went on, N = 1280 would take a few minutes, so these timeouts may come
-  from the variation described in [Where MTK's compile time goes](#where-mtks-compile-time-goes).
-- **The earlier 1.14 sweep gave 90 s for Rodas5P at N = 320.** That does not reproduce: a run now
-  takes about 21 s, also with LinearSolve's default, so it is not due to the workaround. The cause
-  is not known (see [Where MTK's compile time goes](#where-mtks-compile-time-goes)).
-- **The Julia kernel's compile cost is about 2–3 times lower** (under 1.5 s at every N).
+- **Most of MTK's drop in compile cost is the cache.** With the cache on, MTK with the generated
+  Jacobian compiled in 23.9 s (Rodas5P) and 20.9 s (FBDF) at N = 320, 7 times less than on Julia
+  1.13.5. With the cache off, one FBDF run at N = 320 took 87 s, 1.8 times less than the 158 s on
+  Julia 1.13.5. At N = 1280 both MTK solvers hit the 30 minute cap.
+- **The earlier 1.14 sweep gave 90 s for Rodas5P at N = 320**, and later runs about 21 s: the first
+  run at an N compiles, the later ones load from the cache.
+- **The Julia kernel compiles slightly faster than on Julia 1.13.5** (1.7–3.1 s against 2.3–3.1 s).
+  With the cache on it was 0.7–1.5 s.
 - **Steady state is unchanged** (for example 104 µs per step for FBDF and 333 µs for Rodas5P at
   N = 320, against 102 and 335 µs), and the step counts are the same.
 - One round only.
@@ -276,8 +314,9 @@ Compile cost (build + first solve, in seconds):
 
 The first calls of MTK's generated right-hand side and Jacobian were timed on their own, each N in
 a new process, before the first FBDF solve (Julia 1.14, `mtkcompile` and
-`ODEProblem(...; jac = true, sparse = true)` as in `mtk/chain_mtk.jl`). The sizes are those of
-the generated code as text.
+`ODEProblem(...; jac = true, sparse = true)` as in `mtk/chain_mtk.jl`), with Julia 1.14's code
+cache on: N = 80, 320 and 640 had been run before, so their times may be partly loaded from it.
+The sizes are those of the generated code as text.
 
 | N | nonzeros of J | RHS code | Jacobian code | first RHS call [s] | first Jacobian call [s] | rest of the first solve [s] |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -291,13 +330,13 @@ the generated code as text.
   times the size of the right-hand side at every N (572,000 lines at N = 640). Compiling it takes
   most of the first solve; the rest of the solver compiles in about 1 s at every N. Without it,
   see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian).
-- **The code grows linearly with N, its compile time faster**, and not smoothly: 17 s at N = 160
-  but 11 s at N = 320. Once compiled, both functions are fast (16 and 99 µs at N = 640).
-- **The compile time varies between runs.** One MTK FBDF run at N = 640 took 337 s for its first
-  solve; three later runs, through `bin/bench` and directly, took 39–41 s, with a load average of
-  0.4–1.1 and no memory pressure. The 90 s against 21 s for Rodas5P at N = 320 above looks like
-  the same effect. Its cause is not known, so a single MTK compile time can be several times too
-  high, and the N = 1280 timeouts with the generated Jacobian may be such cases.
+- **The code grows linearly with N, its compile time faster**, and not smoothly: 17 s at N = 160,
+  run there for the first time, but 11 s at N = 320, which had been run before. Once compiled, both functions are fast (16 and 99 µs at N = 640).
+- **The first run at an N is the slow one: Julia 1.14's code cache.** One MTK FBDF run at N = 640
+  took 337 s for its first solve; three later runs took 39–41 s. Without a generated Jacobian, the
+  first run at N = 2560 took 182 s and the next two 25 and 20 s, and at N = 2000, run there for
+  the first time, 64 s and then 15 s. The first run compiles and stores the code in the cache, the
+  later ones load it; with `JULIA_OBJCACHE=0` every run compiles (176–178 s at N = 2560).
 - **Not a memory-layout problem.** Per step, MTK costs the same as CasADi from Julia with its own
   state layout (56.5 µs on Julia 1.14 against 56.7 µs on Julia 1.13.5 at N = 320 with FBDF and the
   block LU), so the generated code runs
@@ -307,29 +346,32 @@ the generated code as text.
 
 With `jac = false` (and still `sparse = true`, so MTK passes the sparsity pattern), MTK generates
 only the right-hand side, and the solver has to compute the Jacobian itself. Julia 1.14, FBDF, KLU
-with the LinearSolve workaround, one round each:
+with the LinearSolve workaround, one round each; the first two rows with Julia 1.14's code cache on,
+the last two with it off:
 
 | N = 640 / N = 1280 | build [s] | first solve [s] | µs per step | flight time [s] |
 |---|---:|---:|---:|---:|
 | generated Jacobian (`jac = true`) | 16.1 / – | 40.1 / > 1800 in total | 221 / – | 0.31 / timeout |
 | ForwardDiff, sparse with colouring | 5.5 / 10.2 | 42.8 / 206 | 233 / 456 | 0.32 / 0.61 |
-| finite differences (`mtk_fbdf_fd`) | 5.6 / 10.4 | 2.9 / 6.7 | 223 / 439 | 0.32 / 0.62 |
-| finite differences, block LU (`mtk_fbdf_fd_block`) | 5.6 / 10.3 | 2.9 / 6.8 | 127 / 258 | 0.18 / 0.36 |
+| finite differences (`mtk_fbdf_fd`) | 7.0 / 11.8 | 8.7 / 35.6 | 223 / 439 | 0.32 / 0.62 |
+| finite differences, block LU (`mtk_fbdf_fd_block`) | 6.9 / 11.8 | 9.3 / 35.0 | 126 / 259 | 0.18 / 0.36 |
 
 - **Compiling the generated code for dual numbers costs as much as the generated Jacobian.**
   ForwardDiff calls the right-hand side with dual numbers, so its 6 MB of generated code (at
   N = 640) is compiled a second time, for those. With finite differences it is only compiled for
-  `Float64`, and the first solve takes seconds: MTK compiles in 17 s in total at N = 1280, where
-  it took more than 30 minutes with the generated Jacobian. `mtk_fbdf_fd` was run for all N (see
-  the compile table in [Julia 1.14](#julia-114) and [docs/julia-1.14/](docs/julia-1.14/table.md)).
+  `Float64`: MTK compiles in 47 s in total at N = 1280 with the cache off, where it took more than
+  30 minutes with the generated Jacobian. It still grows faster than N: 10 s at N = 320, 200 s at
+  N = 2560, most of it in the first solve (176 s), so compiling the generated right-hand side
+  alone becomes the cost. `mtk_fbdf_fd` was run for all N (see the compile table in
+  [Julia 1.14](#julia-114) and [docs/julia-1.14/](docs/julia-1.14/table.md)).
 - **The steady state hardly changes.** FBDF needs only 20–60 Jacobians per flight, so the way they
   are computed hardly matters: 439 µs per step at N = 1280 (0.615 s of flight time), against
   443 µs for CasADi from Julia with KLU and 774 µs for the PR's CasADi. The tips agree with the
   other variants to about 1e-6, the tolerance.
 - **With the block LU, MTK is faster than the PR's CasADi at every N.** In place of KLU, it costs
-  258 µs per step at N = 1280 (0.361 s of flight time, against 0.457 s for the PR's CasADi), and
-  compiles in 17.1 s, about the same as with KLU. Only CasADi from Julia with FBDF and the block
-  LU is faster (0.340 s).
+  259 µs per step at N = 1280 (0.361 s of flight time, against 0.457 s for the PR's CasADi), and
+  compiles in 46.8 s, the same as with KLU. Only CasADi from Julia with FBDF and the block LU is
+  faster (0.340 s). At N = 2560 the two are level (0.680 and 0.682 s, against 0.852 s).
 - **The colouring works.** Each finite-difference Jacobian costs about 19 calls of the
   right-hand side (18 colours plus the base point), at N = 20 as at N = 80, counted with a
   wrapper around the right-hand side. The solver statistics claim 6N + 1 calls per Jacobian
@@ -346,9 +388,12 @@ with the LinearSolve workaround, one round each:
 - **Step counts differ.** At tolerance 1e-6 OrdinaryDiffEq and the PR's solver choose different
   steps, so the tips only agree to about 1e-4 (they agree to about 1e-8 at tolerance 1e-9). This is why
   flight time is reported next to the time per step.
-- **Cold compile only.** Every run starts a new process, so every run pays the full compile cost.
+- **Cold compile only.** Every run starts a new process, so every run pays the full compile cost,
+  not counting Julia's startup and package loading (see the note under the compile table).
   CasADi caches its compiled kernels on disk, and a warm run builds in 5 ms. The driver records both
-  (the `cache` column), but this sweep has the cold case only. A user of MTK could cache the compiled
+  (the `cache` column), but this sweep has the cold case only. Julia 1.14 caches compiled code on
+  disk too; `bin/bench.py` turns that off, except in the 1.14 MTK runs with the generated Jacobian,
+  which were made before it did. A user of MTK could cache the compiled
   model too. That was not done here, so the MTK numbers are an upper bound for such a user.
 - **MTK as configured here.** The MTK settings are the ones a user would write by default
   (`mtkcompile`, `jac = true, sparse = true`, KLU), not a tuned configuration. The MTK version

@@ -1,6 +1,6 @@
 # Results
 
-1 round(s); medians over rounds. Machine load average at the start of a run: 0.1–1.8. One core and one thread per run, tolerance 1e-6.
+1 round(s); medians over rounds. Machine load average at the start of a run: 0.1–1.9. One core and one thread per run, tolerance 1e-6.
 
 N is the number of point masses in the chain (6N states). A timeout is a run that took longer than the cap in total, so it has no steady-state numbers.
 
@@ -13,6 +13,7 @@ N is the number of point masses in the chain (6N states). A timeout is a run tha
 | 80 | 480 | 47.3 | 75.9 | 79.9 | 25.6 | 78.1 | 26.2 | 40.4 | 14.6 |
 | 320 | 1,920 | 184.8 | 300.9 | 335.2 | 102.3 | 314.5 | 101.7 | 160.7 | 56.7 |
 | 1280 | 7,680 | 774.2 | 1228 | timeout | timeout | 1318 | 443.2 | 670.7 | 254.4 |
+| 2560 | 15,360 | 1590 | – | – | – | – | – | – | 515.6 |
 
 ### Steps in the 5 s flight
 
@@ -23,6 +24,7 @@ N is the number of point masses in the chain (6N states). A timeout is a run tha
 | 80 | 480 | 887 | 887 | 999 | 1283 | 999 | 1283 | 999 | 1296 |
 | 320 | 1,920 | 631 | 631 | 629 | 1216 | 629 | 1216 | 629 | 1219 |
 | 1280 | 7,680 | 590 | 590 | timeout | timeout | 564 | 1335 | 564 | 1335 |
+| 2560 | 15,360 | 536 | – | – | – | – | – | – | 1322 |
 
 ### Flight time [s] (steps × time per step; the integration cost of one 5 s flight)
 
@@ -33,6 +35,7 @@ N is the number of point masses in the chain (6N states). A timeout is a run tha
 | 80 | 480 | 0.042 | 0.0673 | 0.0798 | 0.0328 | 0.078 | 0.0336 | 0.0404 | 0.0189 |
 | 320 | 1,920 | 0.117 | 0.19 | 0.211 | 0.124 | 0.198 | 0.124 | 0.101 | 0.0691 |
 | 1280 | 7,680 | 0.457 | 0.725 | timeout | timeout | 0.744 | 0.592 | 0.378 | 0.34 |
+| 2560 | 15,360 | 0.852 | – | – | – | – | – | – | 0.682 |
 
 ### Compile cost [s] (build + first solve; casadi with an empty kernel cache)
 
@@ -43,6 +46,7 @@ N is the number of point masses in the chain (6N states). A timeout is a run tha
 | 80 | 480 | 7.66 | 2.38 | 29.6 | 28.1 | 4.18 | 3.63 | 5 | 4.5 |
 | 320 | 1,920 | 7.74 | 2.51 | 164 | 158 | 4.27 | 3.69 | 5.05 | 4.52 |
 | 1280 | 7,680 | 8.21 | 3.08 | >1800 (timeout) | >1800 (timeout) | 4.82 | 4.18 | 5.32 | 5.01 |
+| 2560 | 15,360 | 8.93 | – | – | – | – | – | – | 5.2 |
 
 ### – of which build [s]
 
@@ -53,6 +57,7 @@ N is the number of point masses in the chain (6N states). A timeout is a run tha
 | 80 | 480 | 7.62 | 1.46 | 11.6 | 11.6 | 1.56 | 1.5 | 1.49 | 1.57 |
 | 320 | 1,920 | 7.63 | 1.47 | 17.3 | 17.4 | 1.53 | 1.53 | 1.47 | 1.47 |
 | 1280 | 7,680 | 7.75 | 1.52 | timeout | timeout | 1.53 | 1.46 | 1.47 | 1.64 |
+| 2560 | 15,360 | 8.08 | – | – | – | – | – | – | 1.5 |
 
 ### – of which first solve [s]
 
@@ -63,3 +68,4 @@ N is the number of point masses in the chain (6N states). A timeout is a run tha
 | 80 | 480 | 0.042 | 0.92 | 18 | 16.5 | 2.62 | 2.13 | 3.51 | 2.93 |
 | 320 | 1,920 | 0.117 | 1.04 | 147 | 140 | 2.74 | 2.16 | 3.58 | 3.05 |
 | 1280 | 7,680 | 0.458 | 1.56 | timeout | timeout | 3.29 | 2.72 | 3.85 | 3.37 |
+| 2560 | 15,360 | 0.854 | – | – | – | – | – | – | 3.7 |

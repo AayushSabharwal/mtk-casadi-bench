@@ -16,7 +16,8 @@ so an interrupted sweep keeps what it has.
 
 Environment: N, ROUNDS, CORE (default 2), MTK_TIMEOUT (seconds, default 1800), TIMEOUT (default
 3600, for the other variants), TOL (default 1e-6, passed to the MTK and casadi_jl variants
-only), VARIANTS (default the first four, space separated).
+only), VARIANTS (default the first four, space separated), JULIA_OBJCACHE (default 0: Julia
+1.14's on-disk cache of compiled code off, so every run compiles from scratch).
 """
 
 import csv
@@ -142,6 +143,11 @@ def run(variant, n, rnd, timed, stopped):
     # casadi caches its compiled kernels on disk: every round-1 run gets an empty cache, the later
     # rounds share one that fills on first use, and a run is labelled by whether it found it empty. Julia compiles in process every time.
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", JULIA_NUM_THREADS="1")
+    # Julia 1.14 keeps JIT-compiled machine code in an on-disk cache shared by all sessions
+    # (~/.julia/cache/v1.14/objcache-lmdb1), so a run that repeats an earlier one loads its code
+    # instead of compiling it. Off, so the compile cost is that of a first run, as casadi's with an
+    # empty kernel cache; JULIA_OBJCACHE=1 in the environment turns it back on.
+    env.setdefault("JULIA_OBJCACHE", "0")
     cache = "n/a"
     if variant == "casadi":
         if rnd == 1:
