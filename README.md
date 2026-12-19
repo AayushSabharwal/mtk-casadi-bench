@@ -335,6 +335,42 @@ script also takes `rodas5p` and `rodas5p_block`. Julia 1.14, one round, code cac
 - **No longer self-contained:** it needs OrdinaryDiffEqBDF and LinearSolve, and the block LU of
   `common/`. The script is 125 lines, against 192 for `chain.jl` with its own Rodas5P.
 
+### Multithreaded right-hand side
+
+`julia_kernel_threaded/chain_julia_kernel_threaded.jl` is `julia_kernel/chain_julia_kernel.jl`
+with a multithreaded right-hand side, switched on by `THREADED_RHS=1`: two Polyester `@batch`
+loops (`minbatch = 32`), the first writing each link's pull into a buffer, the second setting each
+point's rates from its own two links (gravity − pull_i + pull_i+1), so no two threads write the
+same entry. The Jacobian, the block LU and the integrator
+stay serial. Adding Polyester to `julia_kernel/` would move SciMLBase, NonlinearSolve and a few
+other packages to newer versions, so it has its own environment (`julia_kernel_threaded/`); the
+serial and threaded runs below both use it, which is why the serial numbers differ from the table
+above. FBDF and the block LU on an AMD Ryzen 7 7840U. At N = 1280 and 2560, three rounds each
+(spread under 1 %), the serial run pinned to one core, the threaded run to four physical cores; at
+N = 320 one round, not pinned, with 8 threads.
+
+| N | threads | right-hand side [µs] | steps | µs per step | flight time [s] |
+|---:|---:|---:|---:|---:|---:|
+| 320 | 1 | 3.5 | 1219 | 54.6 | 0.0666 |
+| 320 | 8 | 1.4 | 1219 | 55.4 | 0.0675 |
+| 1280 | 1 | 12.8 | 1345 | 239 | 0.321 |
+| 1280 | 4 | 6.0 | 1361 | 230 | 0.313 |
+| 2560 | 1 | 25.4 | 1309 | 505 | 0.661 |
+| 2560 | 4 | 11.5 | 1353 | 471 | 0.637 |
+
+- **The right-hand side is 2.1–2.2 times faster on 4 threads,** 2.5 times on 8 at N = 320; 8
+  threads (with SMT) add little over 4 at larger N.
+- **A flight is only 2.5–3.6 % faster at N ≥ 1280, and not faster at N = 320.** The right-hand
+  side is a small part of a step; most of it is the block LU, which eliminates node by node along
+  the chain and cannot be split across threads as it is, and the integrator's own vector
+  operations.
+- **The step count changes** (1345 → 1361 at N = 1280, 1309 → 1353 at N = 2560): the pulls are
+  added in a different order, and the rounding changes the step size control. This takes back
+  about half of the cheaper step. At N = 320 the steps are the same and the tip agrees to 1e-7.
+- **Not worth adding:** the benchmark compares single-threaded code, and a real gain would need a
+  parallel solver for the block tridiagonal system (cyclic reduction or a partitioned method),
+  which costs more arithmetic.
+
 ### Julia 1.14
 
 The Julia variants were run again on Julia 1.14.0-beta2 (the `1.14+opt` juliaup channel), one round,
@@ -538,6 +574,17 @@ Each variant can also be run on its own, for example
 without the [workaround](#linearsolve-workaround)). The MTK variants run with the default `julia`;
 set `JULIAUP_CHANNEL=1.13` to run them on Julia 1.13.
 
+The multithreaded right-hand side is not in the sweep; the
+[measurements](#multithreaded-right-hand-side) were run by hand:
+
+```bash
+julia --project=julia_kernel_threaded -e 'using Pkg; Pkg.instantiate()'
+THREADED_RHS=0 taskset -c 2 julia -t 1 --project=julia_kernel_threaded \
+    julia_kernel_threaded/chain_julia_kernel_threaded.jl 1280 fbdf_block         # serial
+THREADED_RHS=1 taskset -c 2,4,6,8 julia -t 4 --project=julia_kernel_threaded \
+    julia_kernel_threaded/chain_julia_kernel_threaded.jl 1280 fbdf_block         # 4 threads
+```
+
 ## Layout
 
 ```
@@ -545,6 +592,7 @@ PLAN.md                          the plan this repo followed
 mtk/chain_mtk.jl                 the MTK chain (Project.toml and Manifest.toml pin the versions)
 casadi_jl/chain_julia_casadi.jl  the chain with CasADi's native Julia bindings (Julia 1.13)
 julia_kernel/chain_julia_kernel.jl  the PR's Julia kernel with OrdinaryDiffEq's solvers
+julia_kernel_threaded/chain_julia_kernel_threaded.jl  the same, with a multithreaded right-hand side
 common/block_factors.jl          the block LU: the factorization and the solves
 common/block_lu.jl               the block LU as a LinearSolve algorithm, used by the three scripts
 vendor/symawe-casadi/            files from the PR, unchanged (see vendor/README.md for the commit)
