@@ -287,10 +287,13 @@ with the LinearSolve workaround, one round each:
   are computed hardly matters: 439 µs per step at N = 1280 (0.615 s of flight time), against
   443 µs for CasADi from Julia with KLU and 774 µs for the PR's CasADi. The tips agree with the
   other variants to about 1e-6, the tolerance.
-- **Only for FBDF so far.** With finite differences the colouring does not seem to take effect:
-  each Jacobian costs about 6N calls of the right-hand side (181,769 in a flight at N = 1280),
-  against about 18 with ForwardDiff. That is cheap enough for FBDF, but Rodas5P needs a Jacobian at
-  every step, so it was not run this way. The cause was not looked into.
+- **The colouring works.** Each finite-difference Jacobian costs about 19 calls of the
+  right-hand side (18 colours plus the base point), at N = 20 as at N = 80, counted with a
+  wrapper around the right-hand side. The solver statistics claim 6N + 1 calls per Jacobian
+  (181,769 in a flight at N = 1280): OrdinaryDiffEq counts them from `f.sparsity`, which MTK
+  leaves at `nothing`, not from the pattern given to `AutoSparse`. So the statistics are wrong;
+  the calls are not made. Rodas5P with finite differences was not run: it fails at the first step
+  with a `PreparationMismatchError` in the time gradient.
 
 ### Caveats
 
