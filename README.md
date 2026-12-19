@@ -99,7 +99,8 @@ one of them turns nonzero, 330 times in one Rodas5P flight at N = 1280. Ordinary
 to set this option, so `mtk/chain_mtk.jl` and `casadi_jl/chain_julia_casadi.jl` switch it off on
 the solver's linear cache after `init` (`LINSOLVE_REDUCTION=auto` keeps the default). The step
 counts and solutions are unchanged. Reported upstream:
-[LinearSolve.jl#1596](https://github.com/SciML/LinearSolve.jl/issues/1596).
+[LinearSolve.jl#1596](https://github.com/SciML/LinearSolve.jl/issues/1596), with the MTK numbers
+in [a comment](https://github.com/SciML/LinearSolve.jl/issues/1596#issuecomment-7871394890).
 
 | time per step [µs] | LinearSolve default | workaround |
 |---|---:|---:|
