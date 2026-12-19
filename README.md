@@ -70,6 +70,30 @@ One round, N = 5 to 1280 masses. The full tables are in [docs/results.md](docs/r
   This was reported upstream: [ModelingToolkit.jl#5581](https://github.com/SciML/ModelingToolkit.jl/issues/5581).
 - **Missing number:** there is no MTK steady-state cost at N = 1280, because those runs timed out.
 
+### Julia 1.14
+
+The Julia variants were run again on Julia 1.14.0-beta2 (the `1.14+opt` juliaup channel), one round,
+same settings, with the manifests still pinned to the 1.13.5 resolution. CasADi was not re-run.
+Tables and plot: [docs/julia-1.14/](docs/julia-1.14/table.md).
+
+Compile cost (build + first solve, in seconds):
+
+| N | Julia kernel 1.13 | 1.14 | MTK Rodas5P 1.13 | 1.14 | MTK FBDF 1.13 | 1.14 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 20 | 2.3 | 0.7 | 15.9 | 3.6 | 15.2 | 2.8 |
+| 80 | 2.4 | 0.8 | 29.8 | 10.7 | 28.3 | 5.6 |
+| 320 | 2.5 | 0.9 | 165 | 90 | 158 | 21.6 |
+| 1280 | 3.1 | 1.5 | > 1800 | > 1800 | > 1800 | not run |
+
+- **MTK compile cost drops a lot, but still grows steeply with N.** At N = 320 FBDF is 7 times
+  cheaper (158 s to 21.6 s) and Rodas5P 1.8 times (165 s to 90 s). Rodas5P is still much slower than
+  FBDF. At N = 1280 Rodas5P still hit the 30 minute cap. The FBDF run at N = 1280 was stopped by hand
+  and has no result, so it is not known whether it fits in the cap.
+- **The Julia kernel's compile cost is about 2–3 times lower** (under 1.5 s at every N).
+- **Steady state is unchanged** (for example 143 µs per step for FBDF and 432 µs for Rodas5P at
+  N = 320, against 142 and 429 µs), and the step counts are the same.
+- One round only; the load average during the 1.14 sweep was 1.1–2.4 against 0.1–1.7 before.
+
 ### Caveats
 
 - **One round only.** There is no estimate of the noise. The load average during the sweep was
@@ -120,4 +144,4 @@ scripts/table.py             results.csv to table and plot
 docs/                        the plot and tables of the sweep reported above
 ```
 
-Tested with Julia 1.13.5, CasADi 3.8.2 and Python 3.14.
+Tested with Julia 1.13.5 (the Julia variants also on 1.14.0-beta2), CasADi 3.8.2 and Python 3.14.

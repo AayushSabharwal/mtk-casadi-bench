@@ -9,7 +9,8 @@ Variants: casadi (vendored chain.py), julia_kernel (vendored chain.jl), mtk_roda
 results/results.csv as they finish, so an interrupted sweep keeps what it has.
 
 Environment: N, ROUNDS, CORE (default 2), MTK_TIMEOUT (seconds, default 1800), TIMEOUT (default
-3600, for the other variants), TOL (default 1e-6, passed to the MTK variants only).
+3600, for the other variants), TOL (default 1e-6, passed to the MTK variants only), VARIANTS
+(default all four, space separated).
 """
 
 import csv
@@ -32,7 +33,7 @@ ROUNDS = int(os.environ.get("ROUNDS", "3"))
 CORE = os.environ.get("CORE", "2")
 MTK_TIMEOUT = float(os.environ.get("MTK_TIMEOUT", "1800"))
 TIMEOUT = float(os.environ.get("TIMEOUT", "3600"))
-VARIANTS = ["casadi", "julia_kernel", "mtk_rodas5p", "mtk_fbdf"]
+VARIANTS = os.environ.get("VARIANTS", "casadi julia_kernel mtk_rodas5p mtk_fbdf").split()
 
 
 def replace_once(text, old, new):
