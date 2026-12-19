@@ -26,7 +26,7 @@ sparse and banded.
 | `casadi` | the PR's `chain.py`, unchanged: CasADi compiled to C, with the PR's own Rodas5P and block LU |
 | `julia_kernel` | the PR's `chain.jl`, unchanged: a hand-written kernel, ForwardDiff, KLU and the same Rodas5P |
 | `julia_kernel_block` | the same, with the block LU in place of KLU and the states read without bounds checks (`bin/bench.py` changes a copy; see [Block LU](#block-lu)) |
-| `julia_kernel_fbdf_block` | `julia_kernel/chain_julia_kernel.jl`: the same kernel, Jacobian and state reading, with FBDF from OrdinaryDiffEq and the block LU in place of its own Rodas5P (see [Julia kernel with FBDF](#julia-kernel-with-fbdf)) |
+| `julia_kernel_fbdf`, `julia_kernel_fbdf_block` | `julia_kernel/chain_julia_kernel.jl`: the same kernel, Jacobian and state reading, with FBDF from OrdinaryDiffEq in place of its own Rodas5P, with KLU or the block LU (see [Julia kernel with FBDF](#julia-kernel-with-fbdf)) |
 | `mtk_rodas5p` | `mtk/chain_mtk.jl`: ModelingToolkit 11.48.0, `mtkcompile`, sparse analytic Jacobian, Rodas5P and KLU from OrdinaryDiffEq |
 | `mtk_fbdf` | the same MTK model solved with FBDF (the solver SymbolicAWEModels.jl uses) and KLU |
 | `casadi_jl_rodas5p`, `casadi_jl_fbdf` | `casadi_jl/chain_julia_casadi.jl`: the link kernel of `chain.py` in CasADi's native Julia bindings ([CasADiNative.jl](https://github.com/casadi/CasADiNative.jl) 0.2.0, CasADi 3.8.2, no Python), mapped over the links and compiled to C; Rodas5P or FBDF and KLU from OrdinaryDiffEq, as for MTK. Julia 1.13.5 (see [CasADi from Julia](#casadi-from-julia)) |
@@ -243,6 +243,7 @@ Flight time [s], with KLU → with the block LU:
 | MTK, FBDF | 0.00835 → 0.00422 | 0.0323 → 0.0159 | 0.127 → 0.0636 | timeout |
 | MTK, FBDF, no generated Jacobian | 0.00846 → 0.00451 | 0.0327 → 0.0161 | 0.128 → 0.0639 | 0.616 → 0.327 |
 | Julia kernel (its own Rodas5P), see below | 0.0170 → 0.0104 | 0.0659 → 0.0389 | 0.189 → 0.112 | 0.727 → 0.420 |
+| Julia kernel, FBDF, see [Julia kernel with FBDF](#julia-kernel-with-fbdf) | 0.00864 → 0.00461 | 0.0313 → 0.0159 | 0.118 → 0.0575 | 0.553 → 0.272 |
 | CasADi (PR), for comparison | 0.0112 | 0.042 | 0.117 | 0.457 |
 
 - **Rodas5P:** the same steps and tips as with KLU. With CasADi from Julia a step costs 2.0 times
@@ -300,8 +301,9 @@ ForwardDiff Jacobian, the wiring and the planning of the sparse pattern), with t
 without bounds checks as in `julia_kernel_block`, and passes the right-hand side and the Jacobian
 to OrdinaryDiffEq through an `ODEFunction` (`jac`, `jac_prototype`), as
 `casadi_jl/chain_julia_casadi.jl` does with CasADi's kernels. Its own environment (`julia_kernel/`)
-has the same versions as `mtk/`. `julia_kernel_fbdf_block` uses FBDF and the block LU; the script
-also takes `rodas5p`, `fbdf` and `rodas5p_block`. Julia 1.14, one round, code cache off.
+has the same versions as `mtk/`. `julia_kernel_fbdf_block` uses FBDF and the block LU,
+`julia_kernel_fbdf` FBDF and KLU (with the [LinearSolve workaround](#linearsolve-workaround)); the
+script also takes `rodas5p` and `rodas5p_block`. Julia 1.14, one round, code cache off.
 
 | N | Julia kernel, FBDF, block LU: steps, µs per step, flight time [s] | CasADi from Julia, FBDF, block LU | CasADi (PR) |
 |---:|---|---|---|
@@ -315,6 +317,11 @@ also takes `rodas5p`, `fbdf` and `rodas5p_block`. Julia 1.14, one round, code ca
   are slightly faster (0.00422 and 0.00451 against 0.00461 s, one round, not significant).
 - **The same steps as CasADi from Julia and MTK** up to N = 320; at larger N they differ by a few
   percent through rounding.
+- **With KLU it is level with the PR's CasADi at N = 320 and slower above** (0.118 against 0.117 s
+  at N = 320, 0.553 against 0.457 s at N = 1280, 1.07 against 0.852 s at N = 2560), but faster
+  than CasADi from Julia and MTK with KLU (97 against 102 and 104 µs per step at N = 320, 407
+  against 443 µs for CasADi from Julia at N = 1280). The block LU makes its step 1.9–2.1 times
+  cheaper (407 → 203 µs at N = 1280, 790 → 423 µs at N = 2560).
 - **A step costs 6–12 % less than with CasADi from Julia,** from the right-hand side: 11 against
   16 µs at N = 1280, called 3.6 times per step. (The two run on different Julia versions, 1.14 and
   1.13.5.) The ForwardDiff Jacobian costs 224 µs at N = 1280, but FBDF computes only 23 of them in
@@ -521,7 +528,7 @@ result, each with the run count and the elapsed time:
 
 The `casadi_jl_*` variants are not in the default sweep, because they need Julia 1.13. Without
 `--fresh`, their rows are appended to the existing `output/results/results.csv`. `scripts/table.py`
-shows every variant that is in the CSV, so it then gives all fourteen side by side. The plot shows
+shows every variant that is in the CSV, so it then gives all fifteen side by side. The plot shows
 five of them (set in `ALL_VARIANTS` in `scripts/table.py`); the others are in the tables only.
 
 Each variant can also be run on its own, for example
