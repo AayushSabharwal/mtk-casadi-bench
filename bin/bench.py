@@ -80,7 +80,8 @@ def timed_copies():
 
 def block_lu_kernel(jl):
     """The timed Julia kernel with the block LU of common/block_factors.jl in place of KLU: the
-    same Rodas5P, with the factorization and the 8 solves of each step swapped."""
+    same Rodas5P, with the factorization and the 8 solves of each step swapped, and the right-hand
+    side without bounds checks when it reads the states."""
     jl = replace_once(jl, "using ForwardDiff, KLU, LinearAlgebra, SparseArrays, StaticArrays\n",
                       "using ForwardDiff, KLU, LinearAlgebra, SparseArrays, StaticArrays\n"
                       f"include(\"{ROOT / 'common/block_factors.jl'}\")\n")
@@ -95,6 +96,13 @@ def block_lu_kernel(jl):
     # in place: the forward sweep reads all of b before the backward sweep writes x
     jl = replace_once(jl, "ldiv!(solver.factors, solver.stages[k])",
                       "solve_factored!(solver.stages[k], solver.factors, solver.stages[k])")
+    # read each point's three states one by one, without bounds checks: indexing with an SVector of
+    # indices keeps its checks under @inbounds, and they cost 2/3 of the right-hand side
+    jl = replace_once(jl, "point(x, i, offset) = i == 0 ? zero(SVector{3, Float64}) : x[index(i, offset)]",
+                      "Base.@propagate_inbounds point(x, i, offset) = i == 0 ? zero(SVector{3, Float64}) :\n"
+                      "    (j = offset + 3i - 3; SVector(x[j + 1], x[j + 2], x[j + 3]))")
+    jl = replace_once(jl, "inputs(x, k, n) = [", "Base.@propagate_inbounds inputs(x, k, n) = [")
+    jl = replace_once(jl, "    for k in 1:n\n        pull = link(", "    @inbounds for k in 1:n\n        pull = link(")
     return jl
 
 
