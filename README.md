@@ -404,6 +404,10 @@ benchmark.
   `kernels.py` imports for the kite. Its compiled kernel library is 414 KB, the same at every N.
 - **CasADi from Julia and MTK take their integrators from OrdinaryDiffEq** and their linear solver
   from LinearSolve, with the block LU plugged in as a LinearSolve algorithm.
+- **CasADi from Julia uses none of the PR's package.** It loads CasADi through CasADiNative.jl,
+  without Python, and does in its 155 lines what the package does for `chain.py`: it writes the
+  link kernel as a CasADi function, maps it over the links, generates and compiles the C code,
+  and adds the link Jacobians into the sparse Jacobian through index arrays planned once.
 - **MTK needs the least code written, but it is the only variant whose generated code grows with
   N:** 0.17 MB at N = 20, 2.9 MB at N = 320 and 6.0 MB at N = 640 for the right-hand side (see
   [Where MTK's compile time goes](#where-mtks-compile-time-goes)). That is why its compile cost
