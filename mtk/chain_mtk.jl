@@ -53,8 +53,25 @@ build_seconds = @elapsed begin
     prob = ODEProblem(sys, u0, (0.0, DURATION); jac = true, sparse = true)
 end
 
-fly() = solve(prob, algorithm; abstol = TOLERANCE, reltol = TOLERANCE, dt = 1e-4,
-              save_everystep = false)
+# Workaround for https://github.com/SciML/LinearSolve.jl/issues/1596: LinearSolve's default
+# NonstructuralZeros.Auto drops the stored zeros of W (about 44 % of them here) and redoes the KLU
+# symbolic analysis each time one of them turns nonzero, which costs 20-40 % per step. OrdinaryDiffEq
+# gives no way to pass the assumption, so it is switched off on the solver's linear cache after
+# `init`. Set LINSOLVE_REDUCTION=auto to keep LinearSolve's default.
+const REDUCTION_OFF = get(ENV, "LINSOLVE_REDUCTION", "off") == "off"
+
+function fly()
+    integrator = init(prob, algorithm; abstol = TOLERANCE, reltol = TOLERANCE, dt = 1e-4,
+                      save_everystep = false)
+    if REDUCTION_OFF
+        cache = integrator.cache
+        reduction = (hasproperty(cache, :linsolve) ? cache.linsolve :
+                     cache.nlsolver.cache.linsolve).sparse_reduction
+        reduction.pending = false
+        reduction.active = false
+    end
+    return solve!(integrator)
+end
 first_seconds = @elapsed sol = fly()
 steps, rejected = sol.stats.naccept, sol.stats.nreject
 tip = [sol[v][end][n] for v in (x, y, z)]
