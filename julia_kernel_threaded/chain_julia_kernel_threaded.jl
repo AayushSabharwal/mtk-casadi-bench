@@ -1,8 +1,10 @@
-# julia_kernel/chain_julia_kernel.jl with a multithreaded right-hand side (see "Multithreaded
-# right-hand side" in the README). With THREADED_RHS=1 the right-hand side runs as two Polyester
+# julia_kernel/chain_julia_kernel.jl with a multithreaded right-hand side and block LU (see
+# "Multithreading" in the README). With THREADED_RHS=1 the right-hand side runs as two Polyester
 # @batch loops: the first writes each link's pull into a buffer, the second sets each point's rates
-# from its own two links, so no two threads write the same entry. The Jacobian, the linear solver
-# and the integrator stay serial. MINBATCH (default 32) is the fewest links or points per task.
+# from its own two links, so no two threads write the same entry. MINBATCH (default 32) is the
+# fewest links or points per task. The solvers with _pblock use the multithreaded block LU of
+# common/parallel_block_lu.jl, one segment of the chain per thread, in place of the serial one.
+# The Jacobian and the integrator's own vector operations stay serial.
 # After the flight it also times one call of the right-hand side.
 #
 # Its own environment, because adding Polyester to julia_kernel/ would move SciMLBase,
@@ -10,12 +12,12 @@
 #
 #     julia --project=julia_kernel_threaded -e 'using Pkg; Pkg.instantiate()'
 #     THREADED_RHS=1 julia -t 4 --project=julia_kernel_threaded \
-#         julia_kernel_threaded/chain_julia_kernel_threaded.jl [masses] [rodas5p|fbdf|rodas5p_block|fbdf_block]
+#         julia_kernel_threaded/chain_julia_kernel_threaded.jl [masses] [rodas5p|fbdf][_block|_pblock]
 
 using ForwardDiff, LinearAlgebra, SparseArrays, StaticArrays
 using OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU
 using Polyester
-include(joinpath(@__DIR__, "..", "common", "block_lu.jl"))
+include(joinpath(@__DIR__, "..", "common", "parallel_block_lu.jl"))  # with block_lu.jl
 
 const DURATION, REPEATS = 5.0, 20
 const TOLERANCE = parse(Float64, get(ENV, "TOL", "1e-6"))
@@ -146,9 +148,9 @@ method, linear = split(solver_name * "_klu", "_")[1:2]
 # the nodes of the block LU: point j's position (3j-2:3j) and velocity (3n+3j-2:3n+3j)
 nodes = [r <= 3 ? 3j - 3 + r : 3n + 3j - 6 + r for r in 1:6, j in 1:n]
 linsolve = linear == "klu" ? KLUFactorization() : linear == "block" ? BlockLU(nodes) :
-           error("unknown linear solver $linear")
+           linear == "pblock" ? ParallelBlockLU(nodes) : error("unknown linear solver $linear")
 algorithm = method == "fbdf" ? FBDF(; linsolve) : method == "rodas5p" ? Rodas5P(; linsolve) :
-            error("solver must be rodas5p, fbdf, rodas5p_block or fbdf_block")
+            error("solver must be rodas5p or fbdf, alone or with _block or _pblock")
 
 build_seconds = @elapsed begin
     chain = Chain(; n)

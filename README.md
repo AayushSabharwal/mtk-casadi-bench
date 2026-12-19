@@ -335,41 +335,80 @@ script also takes `rodas5p` and `rodas5p_block`. Julia 1.14, one round, code cac
 - **No longer self-contained:** it needs OrdinaryDiffEqBDF and LinearSolve, and the block LU of
   `common/`. The script is 125 lines, against 192 for `chain.jl` with its own Rodas5P.
 
-### Multithreaded right-hand side
+### Multithreading
 
 `julia_kernel_threaded/chain_julia_kernel_threaded.jl` is `julia_kernel/chain_julia_kernel.jl`
-with a multithreaded right-hand side, switched on by `THREADED_RHS=1`: two Polyester `@batch`
-loops (`minbatch = 32`), the first writing each link's pull into a buffer, the second setting each
-point's rates from its own two links (gravity − pull_i + pull_i+1), so no two threads write the
-same entry. The Jacobian, the block LU and the integrator
-stay serial. Adding Polyester to `julia_kernel/` would move SciMLBase, NonlinearSolve and a few
-other packages to newer versions, so it has its own environment (`julia_kernel_threaded/`); the
-serial and threaded runs below both use it, which is why the serial numbers differ from the table
-above. FBDF and the block LU on an AMD Ryzen 7 7840U. At N = 1280 and 2560, three rounds each
-(spread under 1 %), the serial run pinned to one core, the threaded run to four physical cores; at
-N = 320 one round, not pinned, with 8 threads.
+with two parts of a step spread over threads:
 
-| N | threads | right-hand side [µs] | steps | µs per step | flight time [s] |
-|---:|---:|---:|---:|---:|---:|
-| 320 | 1 | 3.5 | 1219 | 54.6 | 0.0666 |
-| 320 | 8 | 1.4 | 1219 | 55.4 | 0.0675 |
-| 1280 | 1 | 12.8 | 1345 | 239 | 0.321 |
-| 1280 | 4 | 6.0 | 1361 | 230 | 0.313 |
-| 2560 | 1 | 25.4 | 1309 | 505 | 0.661 |
-| 2560 | 4 | 11.5 | 1353 | 471 | 0.637 |
+- **The right-hand side,** switched on by `THREADED_RHS=1`: two Polyester `@batch` loops
+  (`minbatch = 32`), the first writing each link's pull into a buffer, the second setting each
+  point's rates from its own two links (gravity − pull_i + pull_i+1), so no two threads write the
+  same entry.
+- **The block LU,** with the solvers `fbdf_pblock` and `rodas5p_pblock`:
+  `common/parallel_block_lu.jl` cuts the chain into P segments (one per thread) at P − 1 separator
+  nodes, as in the SPIKE algorithm. Each segment couples only to the separators at its two ends,
+  so the segments are factored, and later solved, at the same time. The separators then form a
+  block tridiagonal system of P − 1 nodes (their Schur complement), solved serially, and each
+  segment's solution is corrected for its separators' values, again in parallel. Each segment
+  also computes its two spikes (the columns of its inverse times its couplings to the
+  separators), so this does about twice the arithmetic of the serial block LU. It agrees with
+  `A \ b` to 4e-16 for N = 1 to 101 and P = 1 to 7.
 
-- **The right-hand side is 2.1–2.2 times faster on 4 threads,** 2.5 times on 8 at N = 320; 8
-  threads (with SMT) add little over 4 at larger N.
-- **A flight is only 2.5–3.6 % faster at N ≥ 1280, and not faster at N = 320.** The right-hand
-  side is a small part of a step; most of it is the block LU, which eliminates node by node along
-  the chain and cannot be split across threads as it is, and the integrator's own vector
-  operations.
-- **The step count changes** (1345 → 1361 at N = 1280, 1309 → 1353 at N = 2560): the pulls are
-  added in a different order, and the rounding changes the step size control. This takes back
-  about half of the cheaper step. At N = 320 the steps are the same and the tip agrees to 1e-7.
-- **Not worth adding:** the benchmark compares single-threaded code, and a real gain would need a
-  parallel solver for the block tridiagonal system (cyclic reduction or a partitioned method),
-  which costs more arithmetic.
+The Jacobian and the integrator's own vector operations stay serial: FBDF has no option to
+thread them. Adding Polyester to `julia_kernel/` would move SciMLBase, NonlinearSolve and a few
+other packages to newer versions, so the script has its own environment
+(`julia_kernel_threaded/`); the serial and threaded runs below all use it, which is why the
+serial numbers differ from the table above. AMD Ryzen 7 7840U (a laptop), the serial runs pinned
+to one core, the threaded runs to four physical cores.
+
+The block LU on its own (a block tridiagonal matrix of the chain's shape, best of 30, µs):
+
+| N | factor, serial | factor, 4 threads | solve, serial | solve, 4 threads |
+|---:|---:|---:|---:|---:|
+| 320 | 59.2 | 32.5 | 4.0 | 2.7 |
+| 1280 | 232 | 131 | 16.5 | 7.8 |
+| 2560 | 466 | 261 | 33.7 | 15.2 |
+
+A flight with FBDF, three rounds, interleaved (median of the three; spread under 5 %):
+
+| N | right-hand side | block LU | right-hand side [µs] | steps | µs per step | flight time [s] |
+|---:|---|---|---:|---:|---:|---:|
+| 320 | serial | serial | 3.2 | 1219 | 55.3 | 0.0674 |
+| 320 | 4 threads | serial | 1.7 | 1219 | 56.4 | 0.0688 |
+| 320 | 4 threads | 4 threads | 1.7 | 1219 | 56.0 | 0.0683 |
+| 1280 | serial | serial | 12.7 | 1345 | 235 | 0.316 |
+| 1280 | 4 threads | serial | 5.9 | 1361 | 227 | 0.309 |
+| 1280 | 4 threads | 4 threads | 6.0 | 1342 | 212 | 0.284 |
+| 2560 | serial | serial | 25.0 | 1309 | 498 | 0.652 |
+| 2560 | 4 threads | serial | 11.5 | 1353 | 466 | 0.631 |
+| 2560 | 4 threads | 4 threads | 11.5 | 1353 | 403 | 0.545 |
+
+Where the time of one flight goes (one flight each, with timers around each part, so the totals
+are a little higher; ms):
+
+| N | threads | right-hand side | Jacobian | factor | solve | rest | flight |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1280 | serial | 65 | 8 | 12 | 87 | 151 | 323 |
+| 1280 | 4, both | 42 | 6 | 8 | 44 | 198 | 299 |
+| 2560 | serial | 133 | 14 | 27 | 176 | 325 | 674 |
+| 2560 | 4, both | 63 | 13 | 16 | 78 | 389 | 559 |
+
+- **The parts on threads get 1.8–2.2 times faster on 4 threads** (the right-hand side 2.1–2.2,
+  the factorization 1.8, the solve 2.1–2.2), not 4: the segments' spikes double the work of the
+  block LU, and the right-hand side is short (6–12 µs a call) next to the cost of waking the
+  threads.
+- **A flight is 10 % faster at N = 1280 and 16 % at N = 2560, and not faster at N = 320.** The
+  right-hand side alone gives 2–3 %; the parallel block LU adds the rest.
+- **The integrator's own work is now the largest part, and it grows with threads** (151 → 198 ms
+  at N = 1280, 325 → 389 ms at N = 2560). It is serial, and FBDF cannot be told to thread it.
+  Why it grows was not measured; likely causes are the vectors moving between the cores' caches,
+  and a lower clock with four cores busy on a laptop CPU.
+- **The step count changes** (1345 → 1361 → 1342 at N = 1280, 1309 → 1353 at N = 2560): the sums
+  are taken in a different order, and the rounding changes the step size control. At N = 320 the
+  steps are the same and the tip agrees to 1e-7.
+- **Not used in the comparison:** the other variants (CasADi, MTK, the PR's kernel) run on one
+  thread. The parallel block LU would work the same with MTK or CasADi's right-hand side, through
+  LinearSolve, but those environments do not have Polyester.
 
 ### Julia 1.14
 
@@ -574,15 +613,17 @@ Each variant can also be run on its own, for example
 without the [workaround](#linearsolve-workaround)). The MTK variants run with the default `julia`;
 set `JULIAUP_CHANNEL=1.13` to run them on Julia 1.13.
 
-The multithreaded right-hand side is not in the sweep; the
-[measurements](#multithreaded-right-hand-side) were run by hand:
+The multithreaded variants are not in the sweep; the
+[measurements](#multithreading) were run by hand:
 
 ```bash
 julia --project=julia_kernel_threaded -e 'using Pkg; Pkg.instantiate()'
 THREADED_RHS=0 taskset -c 2 julia -t 1 --project=julia_kernel_threaded \
     julia_kernel_threaded/chain_julia_kernel_threaded.jl 1280 fbdf_block         # serial
 THREADED_RHS=1 taskset -c 2,4,6,8 julia -t 4 --project=julia_kernel_threaded \
-    julia_kernel_threaded/chain_julia_kernel_threaded.jl 1280 fbdf_block         # 4 threads
+    julia_kernel_threaded/chain_julia_kernel_threaded.jl 1280 fbdf_block         # 4 threads, right-hand side
+THREADED_RHS=1 taskset -c 2,4,6,8 julia -t 4 --project=julia_kernel_threaded \
+    julia_kernel_threaded/chain_julia_kernel_threaded.jl 1280 fbdf_pblock        # and the block LU
 ```
 
 ## Layout
@@ -592,9 +633,10 @@ PLAN.md                          the plan this repo followed
 mtk/chain_mtk.jl                 the MTK chain (Project.toml and Manifest.toml pin the versions)
 casadi_jl/chain_julia_casadi.jl  the chain with CasADi's native Julia bindings (Julia 1.13)
 julia_kernel/chain_julia_kernel.jl  the PR's Julia kernel with OrdinaryDiffEq's solvers
-julia_kernel_threaded/chain_julia_kernel_threaded.jl  the same, with a multithreaded right-hand side
+julia_kernel_threaded/chain_julia_kernel_threaded.jl  the same, with a multithreaded right-hand side and block LU
 common/block_factors.jl          the block LU: the factorization and the solves
 common/block_lu.jl               the block LU as a LinearSolve algorithm, used by the three scripts
+common/parallel_block_lu.jl      the multithreaded (partitioned) block LU, for LinearSolve; needs Polyester
 vendor/symawe-casadi/            files from the PR, unchanged (see vendor/README.md for the commit)
 bin/bench, bin/bench.py          the sweep: interleaved runs, one subprocess each
 scripts/table.py                 results.csv to table and plot (only the variants in the CSV)
