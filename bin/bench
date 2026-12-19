@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Run the benchmark sweep with live progress, and keep a log in results/sweep.log.
+#
+#   bin/bench [--fresh]
+#
+# --fresh   move an existing results/ aside to results.old-<timestamp> first (default: append)
+#
+# Settings are passed as environment variables, for example
+#   ROUNDS=1 bin/bench --fresh
+#   N="5 20" ROUNDS=2 CORE=3 bin/bench
+# See bin/bench.py for the full list (N, ROUNDS, CORE, MTK_TIMEOUT, TIMEOUT, TOL).
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+
+case "${1:-}" in
+    --fresh) [[ -e results ]] && mv results "results.old-$(date +%Y%m%d-%H%M%S)" ;;
+    "") ;;
+    *) echo "usage: bin/bench [--fresh]" >&2; exit 2 ;;
+esac
+mkdir -p results
+
+python=.venv/bin/python
+[[ -x $python ]] || python=python3
+
+# grep hides a harmless sys.prefix warning of the venv; --line-buffered keeps the output live
+$python bin/bench.py 2>&1 | { grep --line-buffered -v Warning || true; } | tee -a results/sweep.log
