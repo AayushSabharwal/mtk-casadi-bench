@@ -158,17 +158,24 @@ def spread(values, gap):
 
 
 def label_ends(figure, axis, ends):
-    """Direct labels at the lines' ends, moved apart where lines end close together."""
+    """Direct labels for the lines, in one column right of the panel, at the height of each line's
+    end and moved apart where they would overlap, each tied to its line's end by a thin leader in
+    the line's colour. Lines that end at a smaller N (runs that timed out) are labelled in the
+    same column, so no label sits on the lines. Returns the labels, to remove them for a redraw."""
     figure.canvas.draw()  # fixes the limits and the layout, so that data maps to pixels
     gap = LABEL_GAP * figure.dpi / 72
-    groups = defaultdict(list)
-    for variant, x, y in ends:
-        groups[x].append((axis.transData.transform((x, y))[1], variant, y))
-    for x, group in groups.items():
-        group.sort()
-        for (pixel, variant, y), placed in zip(group, spread([g[0] for g in group], gap)):
-            axis.annotate(SHORT[variant], (x, y), xytext=(8, (placed - pixel) * 72 / figure.dpi),
-                          textcoords="offset points", fontsize=8, color=TEXT, va="center")
+    order = sorted((axis.transData.transform((x, y))[1], variant, x, y, color)
+                   for variant, x, y, color in ends)
+    to_axes = axis.transAxes.inverted()
+    labels = []
+    for (pixel, variant, x, y, color), placed in zip(order, spread([o[0] for o in order], gap)):
+        height = to_axes.transform((0, placed))[1]
+        labels.append(axis.annotate(
+            SHORT[variant], (x, y), xytext=(1.03, height), textcoords="axes fraction",
+            fontsize=8, color=TEXT, va="center", annotation_clip=False,
+            arrowprops=dict(arrowstyle="-", color=color, linewidth=0.8, alpha=0.6,
+                            relpos=(0, 0.5), shrinkA=4, shrinkB=5)))  # to the label's left middle
+    return labels
 
 
 def plot(data, timeouts, ns):
@@ -190,7 +197,7 @@ def plot(data, timeouts, ns):
                 axis.plot(x, y, color=color, marker=marker, markersize=7, linewidth=2,
                           markeredgecolor="white", markeredgewidth=1.5, label=label)
                 if len(ns) > 1:  # direct label at the line's end
-                    ends[axis].append((variant, x[-1], y[-1]))
+                    ends[axis].append((variant, x[-1], y[-1], color))
         if metric == "compile_s":  # runs that hit the cap: only a lower bound, no breakdown
             at = defaultdict(list)
             for (name, n), cap in timeouts.items():
@@ -204,7 +211,7 @@ def plot(data, timeouts, ns):
                 axis.annotate("timeout: " + " and ".join(SHORT[v] for v in names)
                               + f",\n> {cap:.0f} s in total", (n, cap), xytext=(0, 14),
                               textcoords="offset points", fontsize=8, color=TEXT, ha="center")
-        axis.margins(x=0.22, y=0.15)
+        axis.margins(x=0.08, y=0.15)
     handles, labels = axes[0].get_legend_handles_labels()  # below the panels, clear of the lines
     figure.legend(handles, labels, frameon=False, fontsize=8, loc="lower center", labelcolor=TEXT,
                   ncol=min(4, len(labels)))
@@ -212,9 +219,12 @@ def plot(data, timeouts, ns):
                     x=0.01, ha="left", fontsize=12, color=TEXT)
     bottom = 0.04 + 0.035 * -(-len(labels) // 4)  # room for the legend's rows
     figure.tight_layout(rect=(0, bottom, 1, 0.95))
+    labels = [label for axis in axes for label in label_ends(figure, axis, ends[axis])]
+    figure.tight_layout(rect=(0, bottom, 1, 0.95))  # again, to make room for the labels
+    for label in labels:  # and place them again, for the panels' new size
+        label.remove()
     for axis in axes:
         label_ends(figure, axis, ends[axis])
-    figure.tight_layout(rect=(0, bottom, 1, 0.95))  # again, to make room for the labels
     figure.savefig(OUT / "plot.png", dpi=150)
 
 
