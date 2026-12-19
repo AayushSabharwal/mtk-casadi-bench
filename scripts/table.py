@@ -26,8 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "results/results.csv"
 OUT = SOURCE.parent
 
-# categorical slots 1-6 of the reference palette, plus a marker each as a second encoding. Only the
-# variants that appear in the CSV are shown, in this order.
+# categorical colours from the reference palette (the eight validated together), plus a marker each
+# as a second encoding. Only the variants that appear in the CSV are shown, in this order.
 ALL_VARIANTS = [
     ("casadi", "CasADi (C kernels)", "#257de0", "o"),
     ("julia_kernel", "Julia kernel (ForwardDiff + KLU)", "#f47230", "s"),
@@ -35,11 +35,15 @@ ALL_VARIANTS = [
     ("mtk_fbdf", "MTK, FBDF", "#f2a600", "D"),
     ("casadi_jl_rodas5p", "CasADi from Julia, Rodas5P", "#8e5bd8", "v"),
     ("casadi_jl_fbdf", "CasADi from Julia, FBDF", "#d6458f", "P"),
+    ("casadi_jl_rodas5p_block", "CasADi from Julia, Rodas5P, block LU", "#008a17", "X"),
+    ("casadi_jl_fbdf_block", "CasADi from Julia, FBDF, block LU", "#ec4647", "h"),
 ]
 VARIANTS = ALL_VARIANTS
 SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "mtk_rodas5p": "MTK Rodas5P",
          "mtk_fbdf": "MTK FBDF", "casadi_jl_rodas5p": "CasADi-Julia Rodas5P",
-         "casadi_jl_fbdf": "CasADi-Julia FBDF"}
+         "casadi_jl_fbdf": "CasADi-Julia FBDF",
+         "casadi_jl_rodas5p_block": "CasADi-Julia Rodas5P block",
+         "casadi_jl_fbdf_block": "CasADi-Julia FBDF block"}
 LABEL_GAP = 10  # least vertical distance between the direct labels at the lines' ends [points]
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 
@@ -164,7 +168,7 @@ def label_ends(figure, axis, ends):
 
 
 def plot(data, timeouts, ns):
-    figure, axes = plt.subplots(1, 3, figsize=(15, 4.6), facecolor="white")
+    figure, axes = plt.subplots(1, 3, figsize=(15, 5.2), facecolor="white")
     panels = [("us_per_step", "Time per step", "µs per step"),
               ("flight_s", "Flight time (steps × time per step)", "seconds per 5 s flight"),
               ("compile_s", "Compile cost (build + first solve)", "seconds")]
@@ -195,13 +199,16 @@ def plot(data, timeouts, ns):
                               + f",\n> {cap:.0f} s in total", (n, cap), xytext=(0, 14),
                               textcoords="offset points", fontsize=8, color=TEXT, ha="center")
         axis.margins(x=0.22, y=0.15)
-    axes[0].legend(frameon=False, fontsize=8, loc="upper left", labelcolor=TEXT)
+    handles, labels = axes[0].get_legend_handles_labels()  # below the panels, clear of the lines
+    figure.legend(handles, labels, frameon=False, fontsize=8, loc="lower center", labelcolor=TEXT,
+                  ncol=min(4, len(labels)))
     figure.suptitle("Chain of N point masses, 5 s flight at tolerance 1e-6, one core",
                     x=0.01, ha="left", fontsize=12, color=TEXT)
-    figure.tight_layout(rect=(0, 0, 1, 0.95))
+    bottom = 0.04 + 0.035 * -(-len(labels) // 4)  # room for the legend's rows
+    figure.tight_layout(rect=(0, bottom, 1, 0.95))
     for axis in axes:
         label_ends(figure, axis, ends[axis])
-    figure.tight_layout(rect=(0, 0, 1, 0.95))  # again, to make room for the labels
+    figure.tight_layout(rect=(0, bottom, 1, 0.95))  # again, to make room for the labels
     figure.savefig(OUT / "plot.png", dpi=150)
 
 
