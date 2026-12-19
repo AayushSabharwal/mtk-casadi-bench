@@ -205,6 +205,10 @@ Flight time [s], with KLU → with the block LU:
 - **Only for chains.** The block LU relies on the block tridiagonal structure of this test problem
   and on diagonal blocks that dominate, so it needs no pivoting. The PR's planner handles any
   network of nodes. A kite model with a bridle would need that general plan.
+- **Reported upstream** as a comparison on
+  [LinearSolve.jl#1596](https://github.com/SciML/LinearSolve.jl/issues/1596), in
+  [a comment](https://github.com/SciML/LinearSolve.jl/issues/1596#issuecomment-7872003301) with
+  the µs per step for KLU, KLU without the reduction, and the block LU.
 
 ### Julia 1.14
 
