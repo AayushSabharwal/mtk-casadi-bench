@@ -6,10 +6,9 @@ from ctypes import POINTER, c_double, c_int, c_long
 import numpy as np
 import scipy.sparse as sp
 
-from .codegen import LANES, library
+from .codegen import LANES, kernel_number, library
 from .elimination import blocks_of, eliminate
 from .factorization import plan
-from .kernels import KERNELS
 from .network import Combine, Lookup
 
 INT, LONG, DOUBLE = POINTER(c_int), POINTER(c_long), POINTER(c_double)
@@ -158,11 +157,6 @@ def compiled_stage(network, stage, derivatives):
                  constants=aligned(in_lanes(constants)), target_slots=np.concatenate(slots),
                  targets=places_in_lanes(network, targets, network.size),
                  weights=in_lanes(np.vstack(weights)), derivatives=derivatives)
-
-
-def kernel_number(name):
-    """The place of the kernel `name` in the compiled library's table."""
-    return list(KERNELS).index(name)
 
 
 def fields_of(network, prefix):

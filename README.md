@@ -142,10 +142,11 @@ see [Caveats](#caveats)).
 | 1280 | 8.1 | 2.4 | 3.2 | 4.8 | > 30 (cap); 46.7 in the earlier sweep | 3.6 |
 | 2560 (one round) | 8.9 | 2.8 | 3.6 | 5.2 | 212 | – |
 
-CasADi's build is nearly all compiling C: `symawe_casadi` compiles the 26 kernels of its kite model
-with the chain's one link kernel, all on the one core the run is pinned to. Compiling only the
-link kernel takes 0.9 s instead of 7.7 s (measured separately); CasADi from Julia compiles only the
-link kernel.
+CasADi's build is nearly all compiling C. In this sweep `symawe_casadi` compiled the 26 kernels of
+its kite model with the chain's one link kernel, all on the one core the run is pinned to. The
+vendored copy has since been changed to compile only the kernels a model uses, which brings the
+chain's cold build down to 0.9 s, with the same steps and tip; CasADi from Julia already compiles
+only the link kernel.
 
 **Build + first solve with warm caches** (in seconds; round 3 of the same sweep, when each variant
 had run at the same N twice before, so CasADi's kernel cache and Julia 1.14's code cache hold its
@@ -882,7 +883,7 @@ saddle/                          a 2D example: the saddle form of SymbolicAWEMod
 common/block_factors.jl          the block LU: the factorization and the solves
 common/block_lu.jl               the block LU as a LinearSolve algorithm, used by the three scripts
 common/parallel_block_lu.jl      the multithreaded (partitioned) block LU, for LinearSolve; needs Polyester
-vendor/symawe-casadi/            files from the PR, unchanged (see vendor/README.md for the commit)
+vendor/symawe-casadi/            files from the PR, with one change (see vendor/README.md)
 bin/bench, bin/bench.py          the sweep: interleaved runs, one subprocess each
 scripts/table.py                 results.csv to table and plot (only the variants in the CSV)
 docs/                            the plot, tables and results.csv of the sweeps reported above

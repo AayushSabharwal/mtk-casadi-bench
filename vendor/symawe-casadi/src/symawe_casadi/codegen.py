@@ -1,10 +1,14 @@
-"""The compiled library: every kernel and its Jacobian as C, and the driver that runs them.
+"""The compiled library: the kernels in use and their Jacobians as C, and the driver that runs them.
+
+It holds only the kernels a model or wing has asked for by `kernel_number`, in the order they
+were first asked for, so a chain of one kernel does not compile the package's kite kernels. A
+kernel asked for later rebuilds the library with it added; the kernels before it keep their
+numbers, so models compiled earlier stay valid. Nothing in it depends on a model beyond that
+set, so it is built once per machine, source version and set of kernels.
 
     python -m symawe_casadi.codegen
 
-builds it, which a first simulation otherwise does itself. It holds every kernel registered
-when it is asked for: the package's, and any a script adds. Nothing in it depends on a model,
-so it is built once per machine, source version and set of kernels and serves every kite.
+builds the library of every registered kernel, to check that all of them compile.
 """
 
 import ctypes
@@ -19,6 +23,10 @@ from pathlib import Path
 import casadi as ca
 
 from .kernels import KERNELS, LANES
+
+IN_USE = []  # the names of the kernels asked for so far, in their order in the library
+# the cores this process may run on (all of them, unless it is pinned as by taskset)
+CORES = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
 
 DRIVER = Path(__file__).parent / "driver.c"
 FLAGS = ["-O3", "-march=native", "-fPIC", "-std=gnu11", "-fopenmp-simd", f"-DLANES={LANES}"]
@@ -73,19 +81,30 @@ def kernel_source(kernel):
             + c_function(f"{kernel.name}_jacobian", jacobian))
 
 
-def kernel_table():
-    """C source of the table the driver finds the kernels in, in the order of `KERNELS`."""
+def kernel_number(name):
+    """The place of the kernel `name` in the compiled library's table, adding it to the kernels
+    the library holds if it is not there yet."""
+    if name not in KERNELS:
+        raise KeyError(f"no kernel named {name}")
+    if name not in IN_USE:
+        IN_USE.append(name)
+    return IN_USE.index(name)
+
+
+def kernel_table(names):
+    """C source of the table the driver finds the kernels `names` in, in that order."""
     declare = "void {0}(const double *restrict, const double *restrict, double *restrict);\n"
-    names = [f"{name}_{part}" for name in KERNELS for part in ("values", "jacobian")]
+    names = [f"{name}_{part}" for name in names for part in ("values", "jacobian")]
     return ("typedef void kernel(const double *restrict, const double *restrict, "
             "double *restrict);\n" + "".join(declare.format(name) for name in names)
             + f"kernel *const KERNELS[] = {{{', '.join(names)}}};\n")
 
 
-def build(target):
-    """Compile every kernel and the driver with the C compiler into the library `target`."""
+def build(target, names):
+    """Compile the kernels `names` and the driver with the C compiler into the library
+    `target`."""
     compiler = os.environ.get("CC", "cc")
-    sources = {name: kernel_source(kernel) for name, kernel in KERNELS.items()}
+    sources = {name: kernel_source(KERNELS[name]) for name in names}
     with tempfile.TemporaryDirectory() as directory:
         def compile_one(name, source, flags):
             path = Path(directory) / f"{name}.c"
@@ -94,10 +113,10 @@ def build(target):
             subprocess.run(command, check=True)
             return path.with_suffix(".o")
 
-        with ThreadPoolExecutor(os.cpu_count()) as pool:
+        with ThreadPoolExecutor(CORES) as pool:
             jobs = [pool.submit(compile_one, f"kernel_{name}", source, KERNEL_FLAGS)
                     for name, source in sources.items()]
-            jobs.append(pool.submit(compile_one, "table", kernel_table(), []))
+            jobs.append(pool.submit(compile_one, "table", kernel_table(names), []))
             jobs.append(pool.submit(compile_one, "driver", DRIVER.read_text(), []))
             objects = [job.result() for job in jobs]
         built = Path(directory) / "library.so"
@@ -109,9 +128,9 @@ def build(target):
 
 
 def library():
-    """The compiled library of every kernel registered so far, built first where this source
-    and these kernels have not been on this machine."""
-    return library_of(tuple(KERNELS))
+    """The compiled library of the kernels in use, built first where this source and these
+    kernels have not been on this machine."""
+    return library_of(tuple(IN_USE))
 
 
 @cache
@@ -124,12 +143,13 @@ def library_of(names):
                        if KERNELS[name].equations.__module__.partition(".")[0] != __package__)
     machine = next((line for line in Path("/proc/cpuinfo").read_text().splitlines()
                     if line.startswith("flags")), "") if Path("/proc/cpuinfo").exists() else ""
-    key = hashlib.sha256(source + machine.encode() + ca.__version__.encode()).hexdigest()[:16]
+    key = hashlib.sha256(source + "\n".join(names).encode() + machine.encode()
+                         + ca.__version__.encode()).hexdigest()[:16]
     path = cache_home / "symawe_casadi" / f"{key}.so"
     if not path.exists():
-        build(path)
+        build(path, names)
     return ctypes.CDLL(str(path))
 
 
 if __name__ == "__main__":
-    library()
+    library_of(tuple(KERNELS))
