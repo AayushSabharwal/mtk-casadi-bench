@@ -232,6 +232,11 @@ def parse(output):
     return row
 
 
+def skipped(stopped, variant, n):
+    """Whether variant hit a cap at this n or a smaller one, in any round so far."""
+    return variant in stopped and n >= stopped[variant][0]
+
+
 def run(variant, n, rnd, timed, stopped):
     # casadi caches its compiled kernels on disk, and Julia 1.14 the machine code its JIT compiles
     # (objcache). Both get the same treatment: every round-1 run gets an empty cache of its own, the
@@ -268,8 +273,8 @@ def run(variant, n, rnd, timed, stopped):
         if cold:
             shutil.rmtree(cold, ignore_errors=True)
         return row
-    if variant in stopped:
-        row["status"] = f"skipped (>{stopped[variant]} at a smaller N)"
+    if skipped(stopped, variant, n):
+        row["status"] = f"skipped (>{stopped[variant][1]} at N={stopped[variant][0]})"
         if cold:
             shutil.rmtree(cold, ignore_errors=True)
         return row
@@ -278,7 +283,7 @@ def run(variant, n, rnd, timed, stopped):
         row["wall_s"] = wall
         if status == "timeout":
             row["status"] = "timeout"
-            stopped[variant] = f"{wall:.0f} s"
+            stopped[variant] = (n, f"{wall:.0f} s")  # it ran, so n is below any earlier cap
         else:
             row.update(parse(stdout))
             row["status"] = "ok" if returncode == 0 and row.get("steps") else "failed"
@@ -375,7 +380,7 @@ def sweep(path, new, timed, stopped):
                         clock = f"{elapsed // 3600}:{elapsed // 60 % 60:02}:{elapsed % 60:02}"
                         return f"[{count}/{total} {clock}] round {rnd} {size}={n:<5} {variant:<23}"
 
-                    if variant not in stopped:
+                    if not skipped(stopped, variant, n):
                         print(f"{prefix()} running ...", flush=True)
                     row = run(variant, n, rnd, timed, stopped)
                     writer.writerow(row)
