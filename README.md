@@ -52,16 +52,15 @@ compiles slightly faster (1.7–3.1 against 2.3–3.1 s) and MTK with the genera
 `mtk/chain_mtk_array.jl` (from [PR #1](https://github.com/ufechner7/mtk-casadi-bench/pull/1))
 writes the chain as a DAE and solves it with `DNordsieckBDF`:
 
-    julia --project=mtk mtk/chain_mtk_array.jl [masses] [block|klu|lhl] [kernel|slices]
+    julia --project=mtk mtk/chain_mtk_array.jl [masses] [block|klu] [kernel|slices]
 
 In the default `kernel` form MTK gets two array equations; the acceleration is a registered
 Julia function that walks the links once, and MTK does not see inside it. The `slices` form
 writes the force balance as symbolic broadcasts over shifted slices instead, kept as array
 equations by `complete`. In both forms each link's Jacobian comes from ForwardDiff and is
-added into a nearest-neighbour pattern built from the chain topology. MTK generates no Jacobian, so these
-runs do not measure what the `mtk_*` variants measure, and their compile time does not grow with
-N. `lhl` needs `OrdinaryDiffEqDifferentiation` 3.14.1 or later; `mtk/Manifest-v1.14.toml.default`
-pins 3.15.1. The variants are not in the tables below yet.
+added into a nearest-neighbour pattern built from the chain topology. MTK generates no Jacobian,
+so these runs do not measure what the `mtk_*` variants measure, and their compile time does not
+grow with N. The variants are not in the tables below yet.
 
 ## Results
 

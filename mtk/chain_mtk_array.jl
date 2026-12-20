@@ -1,6 +1,6 @@
 # The chain of mtk/chain_mtk.jl as a DAE, solved with DNordsieckBDF and the block LU or KLU.
 #
-#     julia --project=mtk mtk/chain_mtk_array.jl [masses] [block|klu|lhl] [kernel|slices]
+#     julia --project=mtk mtk/chain_mtk_array.jl [masses] [block|klu] [kernel|slices]
 #
 # This is a hand-written Julia kernel inside an MTK wrapper, with a sparse ForwardDiff Jacobian:
 # - kernel (the default): MTK gets two array equations, D(position) ~ velocity and
@@ -12,8 +12,6 @@
 # assembled into a nearest-neighbour pattern built from the chain topology; MTK generates no
 # Jacobian. So these runs do not measure MTK's symbolic Jacobian generation, as the mtk_*
 # variants of mtk/chain_mtk.jl do.
-# lhl needs fixed-pattern sparse DAE Newton assembly (OrdinaryDiffEqDifferentiation 3.14.1 or
-# later); mtk/Manifest-v1.14.toml.default pins 3.15.1.
 
 using LinearAlgebra: dot, norm
 using ForwardDiff
@@ -213,8 +211,7 @@ function benchmark(n, backend, kernel; tol = 1.0e-6, repeats = 20)
     build = @timed chain_array_problem(n; kernel)
     prob, nodes = build.value
     linsolve = backend == "block" ? BlockLU(nodes) :
-        backend == "klu" ? KLUFactorization() :
-        backend == "lhl" ? LHLFactorization() : error("linear solver must be block, klu or lhl")
+        backend == "klu" ? KLUFactorization() : error("linear solver must be block or klu")
     alg = DNordsieckBDF(; linsolve)
     first = @timed fly(prob, alg; tol)
     sol = first.value
