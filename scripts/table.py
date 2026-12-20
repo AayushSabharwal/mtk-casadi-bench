@@ -16,8 +16,8 @@ for the same N: rounds 2 and later share one cache per variant, so these are the
 on (round 1 has a cache of its own that is thrown away). Runs without a cache (n/a: Julia 1.13, or
 JULIA_OBJCACHE=0) are shown there marked "(no cache)".
 
-The saddle variants (saddle/, a 2D mesh) get tables of their own, by grid size g; they are not in
-the plot.
+The saddle variants (saddle/, a 2D mesh) get tables of their own, by grid size g, and a plot of
+their own, saddle_plot.png, of the five that have a colour in ALL_SADDLE.
 """
 
 import csv
@@ -27,6 +27,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import matplotlib
+import matplotlib.ticker
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -60,20 +61,20 @@ ALL_VARIANTS = [
 VARIANTS = ALL_VARIANTS
 # the saddle form, by grid size g: tables only
 ALL_SADDLE = [
-    ("saddle_kernel_fbdf", "kernel, FBDF"),
-    ("saddle_kernel_fbdf_schur", "kernel, FBDF, Schur complement"),
-    ("saddle_casadi_fbdf", "CasADi from Julia, FBDF"),
-    ("saddle_casadi_fbdf_schur", "CasADi from Julia, FBDF, Schur complement"),
-    ("saddle_mtk_fbdf", "MTK, FBDF, finite-difference Jacobian"),
-    ("saddle_yaml_fbdf", "CasADi from Julia, YAML mesh, FBDF"),
-    ("saddle_yaml_fbdf_schur", "CasADi from Julia, YAML mesh, FBDF, Schur complement"),
-    ("saddle_kernel_rodas5p", "kernel, Rodas5P"),
-    ("saddle_kernel_rodas5p_schur", "kernel, Rodas5P, Schur complement"),
-    ("saddle_casadi_rodas5p", "CasADi from Julia, Rodas5P"),
-    ("saddle_casadi_rodas5p_schur", "CasADi from Julia, Rodas5P, Schur complement"),
-    ("saddle_mtk_rodas5p", "MTK, Rodas5P, finite-difference Jacobian"),
-    ("saddle_yaml_rodas5p", "CasADi from Julia, YAML mesh, Rodas5P"),
-    ("saddle_yaml_rodas5p_schur", "CasADi from Julia, YAML mesh, Rodas5P, Schur complement"),
+    ("saddle_kernel_fbdf", "kernel, FBDF", "#257de0", "o"),
+    ("saddle_kernel_fbdf_schur", "kernel, FBDF, Schur complement", "#00b894", "^"),
+    ("saddle_casadi_fbdf", "CasADi from Julia, FBDF", None, None),
+    ("saddle_casadi_fbdf_schur", "CasADi from Julia, FBDF, Schur complement", "#ec4647", "h"),
+    ("saddle_mtk_fbdf", "MTK, FBDF, finite-difference Jacobian", "#8e5bd8", "D"),
+    ("saddle_yaml_fbdf", "CasADi from Julia, YAML mesh, FBDF", None, None),
+    ("saddle_yaml_fbdf_schur", "CasADi from Julia, YAML mesh, FBDF, Schur complement", None, None),
+    ("saddle_kernel_rodas5p", "kernel, Rodas5P", None, None),
+    ("saddle_kernel_rodas5p_schur", "kernel, Rodas5P, Schur complement", "#f47230", "s"),
+    ("saddle_casadi_rodas5p", "CasADi from Julia, Rodas5P", None, None),
+    ("saddle_casadi_rodas5p_schur", "CasADi from Julia, Rodas5P, Schur complement", None, None),
+    ("saddle_mtk_rodas5p", "MTK, Rodas5P, finite-difference Jacobian", None, None),
+    ("saddle_yaml_rodas5p", "CasADi from Julia, YAML mesh, Rodas5P", None, None),
+    ("saddle_yaml_rodas5p_schur", "CasADi from Julia, YAML mesh, Rodas5P, Schur complement", None, None),
 ]
 SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "julia_kernel_block": "Julia kernel block",
          "julia_kernel_fbdf": "Julia kernel FBDF", "julia_kernel_fbdf_block": "Julia kernel FBDF block", "mtk_rodas5p": "MTK Rodas5P",
@@ -84,7 +85,10 @@ SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "julia_kernel_block
          "mtk_rodas5p_block": "MTK Rodas5P block", "mtk_fbdf_block": "MTK FBDF block",
          "mtk_fbdf_fd": "MTK FBDF fd", "mtk_fbdf_fd_block": "MTK FBDF fd block",
          "mtk_array": "Array kernel DNordsieckBDF block",
-         "mtk_array_klu": "Array kernel DNordsieckBDF KLU"}
+         "mtk_array_klu": "Array kernel DNordsieckBDF KLU",
+         "saddle_kernel_fbdf": "kernel FBDF", "saddle_kernel_fbdf_schur": "kernel FBDF Schur",
+         "saddle_casadi_fbdf_schur": "CasADi-Julia FBDF Schur", "saddle_mtk_fbdf": "MTK FBDF fd",
+         "saddle_kernel_rodas5p_schur": "kernel Rodas5P Schur"}
 LABEL_GAP = 10  # least vertical distance between the direct labels at the lines' ends [points]
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 
@@ -197,7 +201,7 @@ def saddle_tables(data, timeouts, nocache, grids, saddle):
         one("Compile cost [s] (saddle; build + first solve, with an empty code cache)",
             "compile_s", 3, bound=True),
     ]
-    if any("warm_s" in data.get((v, g), {}) for v, _ in saddle for g in grids):
+    if any("warm_s" in data.get((v[0], g), {}) for v in saddle for g in grids):
         text.append(one("Build + first solve with a warm cache [s] (saddle)", "warm_s", 3,
                         nocache=nocache))
     return text
@@ -243,11 +247,11 @@ def chain_tables(data, timeouts, nocache, ns):
     return text
 
 
-def style(axis, title, ylabel):
+def style(axis, title, ylabel, xlabel="masses N"):
     axis.set_xscale("log")
     axis.set_yscale("log")
     axis.set_title(title, loc="left", fontsize=11, color=TEXT)
-    axis.set_xlabel("masses N", color=MUTED)
+    axis.set_xlabel(xlabel, color=MUTED)
     axis.set_ylabel(ylabel, color=MUTED)
     axis.grid(True, which="major", color=GRID, linewidth=0.8)
     axis.set_axisbelow(True)
@@ -293,18 +297,27 @@ def label_ends(figure, axis, ends):
     return labels
 
 
-def plot(data, timeouts, ns):
+CHAIN_TITLE = "Chain of N point masses, 5 s flight at tolerance 1e-6, one core"
+
+
+def plot(data, timeouts, ns, variants=None, xlabel="masses N", suptitle=CHAIN_TITLE,
+         filename="plot.png", size_ticks=False):
+    """Time per step, flight time and compile cost against N (or g), of the `variants` (by default
+    the chain's) that have a colour, into OUT / filename. With `size_ticks`, the x axis is labelled
+    at the sizes in `ns` only (for a range of about one decade, as the saddle's grid sizes)."""
+    variants = [v for v in (VARIANTS if variants is None else variants) if v[2] is not None]
     figure, axes = plt.subplots(1, 3, figsize=(15, 5.2), facecolor="white")
     panels = [("us_per_step", "Time per step", "µs per step"),
               ("flight_s", "Flight time (steps × time per step)", "seconds per 5 s flight"),
               ("compile_s", "Compile cost (build + first solve)", "seconds")]
     ends = {}
     for axis, (metric, title, ylabel) in zip(axes, panels):
-        style(axis, title, ylabel)
+        style(axis, title, ylabel, xlabel)
+        if size_ticks:
+            axis.set_xticks(ns, [str(n) for n in ns])
+            axis.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
         ends[axis] = []
-        for variant, label, color, marker in VARIANTS:
-            if color is None:  # tables only
-                continue
+        for variant, label, color, marker in variants:
             points = [(n, median(data, variant, n, metric)) for n in ns]
             points = [(n, v) for n, v in points if v is not None]
             if points:
@@ -316,11 +329,11 @@ def plot(data, timeouts, ns):
         if metric == "compile_s":  # runs that hit the cap: only a lower bound, no breakdown
             at = defaultdict(list)
             for (name, n), cap in timeouts.items():
-                if next(v for v in VARIANTS if v[0] == name)[2] is not None:  # plotted variants only
+                if any(v[0] == name for v in variants):  # plotted variants only
                     at[(n, cap)].append(name)
             for (n, cap), names in at.items():
                 for i, name in enumerate(names):
-                    _, _, color, marker = next(v for v in VARIANTS if v[0] == name)
+                    _, _, color, marker = next(v for v in variants if v[0] == name)
                     axis.plot([n * 1.12 ** (i - (len(names) - 1) / 2)], [cap], marker="^",
                               markersize=11, color=color, markeredgecolor=TEXT,
                               markeredgewidth=1.2, linestyle="none")
@@ -328,11 +341,15 @@ def plot(data, timeouts, ns):
                               + f",\n> {cap:.0f} s", (n, cap), xytext=(0, 14),
                               textcoords="offset points", fontsize=8, color=TEXT, ha="center")
         axis.margins(x=0.08, y=0.15)
+        low, high = axis.get_ylim()
+        if size_ticks and high / low < 30:  # about one decade: plain numbers, not 4 × 10^0
+            plain = matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}")
+            axis.yaxis.set_major_formatter(plain)
+            axis.yaxis.set_minor_formatter(plain)
     handles, labels = axes[0].get_legend_handles_labels()  # below the panels, clear of the lines
     figure.legend(handles, labels, frameon=False, fontsize=8, loc="lower center", labelcolor=TEXT,
                   ncol=min(4, len(labels)))
-    figure.suptitle("Chain of N point masses, 5 s flight at tolerance 1e-6, one core",
-                    x=0.01, ha="left", fontsize=12, color=TEXT)
+    figure.suptitle(suptitle, x=0.01, ha="left", fontsize=12, color=TEXT)
     bottom = 0.04 + 0.035 * -(-len(labels) // 4)  # room for the legend's rows
     figure.tight_layout(rect=(0, bottom, 1, 0.95))
     labels = [label for axis in axes for label in label_ends(figure, axis, ends[axis])]
@@ -341,7 +358,7 @@ def plot(data, timeouts, ns):
         label.remove()
     for axis in axes:
         label_ends(figure, axis, ends[axis])
-    figure.savefig(OUT / "plot.png", dpi=150)
+    figure.savefig(OUT / filename, dpi=150)
 
 
 def main():
@@ -351,15 +368,20 @@ def main():
     VARIANTS = [v for v in ALL_VARIANTS if v[0] in present]
     saddle = [v for v in ALL_SADDLE if v[0] in present]
     data, timeouts, nocache = collect(rows)
-    is_saddle = {v for v, _ in ALL_SADDLE}
+    is_saddle = {v[0] for v in ALL_SADDLE}
     ns = sorted({row["n"] for row in rows if row["variant"] not in is_saddle})
     grids = sorted({row["n"] for row in rows if row["variant"] in is_saddle})
     write_table(rows, data, timeouts, nocache, ns, grids, saddle)
+    written = [OUT / "table.md"]
     if VARIANTS:
         plot(data, timeouts, ns)
-        print(f"wrote {OUT / 'table.md'} and {OUT / 'plot.png'}")
-    else:
-        print(f"wrote {OUT / 'table.md'}")
+        written.append(OUT / "plot.png")
+    if any(v[2] is not None for v in saddle) and len(grids) > 1:
+        plot(data, timeouts, grids, saddle, "grid size g",
+             "Saddle form, g × g grid, 5 s flight at tolerance 1e-6, one core", "saddle_plot.png",
+             size_ticks=True)
+        written.append(OUT / "saddle_plot.png")
+    print("wrote " + " and ".join(map(str, written)))
 
 
 main()

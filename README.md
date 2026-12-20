@@ -693,7 +693,10 @@ faster than KLU.
 
 With the default `SADDLE_REST=prestretch` (rest lengths 0.98 times the start lengths, see
 [Saddle form](#saddle-form)), one round of `bin/bench` on Julia 1.14.0-rc1 (CasADi from Julia on
-1.13.5), pinned to one core, with an empty code cache:
+1.13.5), pinned to one core, with an empty code cache
+([docs/saddle-prestretch/](docs/saddle-prestretch/table.md), all ten variants):
+
+![Saddle form with the pre-stretch: time per step, flight time and compile cost against the grid size g](docs/saddle-prestretch/saddle_plot.png)
 
 **Flight time** [s] (steps × time per step, for one 5 s flight):
 
@@ -782,7 +785,7 @@ ROUNDS=1 VARIANTS="julia_kernel mtk_rodas5p mtk_fbdf" bin/bench   # add the KLU 
 ROUNDS=1 VARIANTS="casadi_jl_rodas5p casadi_jl_fbdf casadi_jl_rodas5p_block" bin/bench   # the other casadi_jl variants
 ROUNDS=1 N="5 20 80 320" VARIANTS="mtk_rodas5p_block mtk_fbdf_block" bin/bench   # the MTK block-LU ones
 ROUNDS=1 N="5 20 80 320 640 1280" VARIANTS="mtk_fbdf_fd" bin/bench   # MTK without a generated Jacobian, KLU
-.venv/bin/python scripts/table.py   # output/results/table.md and output/results/plot.png
+.venv/bin/python scripts/table.py   # output/results/table.md, plot.png and (saddle) saddle_plot.png
 ```
 
 A C compiler is needed for CasADi. The sweep writes one row per run to `output/results/results.csv` as it
