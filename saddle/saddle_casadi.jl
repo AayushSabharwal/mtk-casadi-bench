@@ -167,18 +167,19 @@ end
 
 time_gradient!(dT, u, model, t) = (fill!(dT, 0.0); nothing)  # the system is autonomous
 
-g = isempty(ARGS) ? 4 : parse(Int, ARGS[1])
-solver_name = length(ARGS) > 1 ? ARGS[2] : "fbdf"
-# rodas5p or fbdf with KLU; rodas5p_schur or fbdf_schur with KLU on the Schur complement
-method, linear = split(solver_name * "_klu", "_")[1:2]
-linsolve = linear == "klu" ? KLUFactorization() : linear == "schur" ? SchurKLU() :
-           error("unknown linear solver $linear")
-algorithm = method == "fbdf" ? FBDF(; linsolve) : method == "rodas5p" ? Rodas5P(; linsolve) :
-            error("solver must be rodas5p, fbdf, rodas5p_schur or fbdf_schur")
+"""Rodas5P or FBDF with KLU on the whole matrix, or with _schur on its Schur complement."""
+function solver(solver_name)
+    method, linear = split(solver_name * "_klu", "_")[1:2]
+    linsolve = linear == "klu" ? KLUFactorization() : linear == "schur" ? SchurKLU() :
+               error("unknown linear solver $linear")
+    return method == "fbdf" ? FBDF(; linsolve) : method == "rodas5p" ? Rodas5P(; linsolve) :
+           error("solver must be rodas5p, fbdf, rodas5p_schur or fbdf_schur")
+end
 
-build_seconds = @elapsed begin
-    saddle = Saddle()
-    m = mesh(g, saddle)
+"""The ODE problem of mesh `m`: the right-hand side and the spring Jacobians compiled to C, the
+Jacobian's pattern planned once, and the free nodes at rest at their start positions. Shared with
+saddle/saddle_from_yaml.jl."""
+function casadi_problem(saddle, m::Mesh)
     nfree = count(>(0), m.free)
     x = ca.MX.sym("x", 6nfree)
     rhs, spring_jacobians = saddle_functions(x, saddle, m)
@@ -192,13 +193,33 @@ build_seconds = @elapsed begin
     for i in eachindex(m.start)
         m.free[i] > 0 && (u0[3m.free[i]-2:3m.free[i]] = m.start[i])
     end
-    prob = ODEProblem(ODEFunction(rate!; jac = jacobian!, tgrad = time_gradient!,
+    return ODEProblem(ODEFunction(rate!; jac = jacobian!, tgrad = time_gradient!,
                                   jac_prototype = pattern), u0, (0.0, DURATION), model)
 end
 
-first_seconds = @elapsed sol = fly(prob, algorithm)
-report_compile(build_seconds, first_seconds)
-seconds = minimum(@elapsed(fly(prob, algorithm)) for _ in 1:REPEATS)
-final_position(i) = m.free[i] == 0 ? m.start[i] :
+"""Position of node i at the end of the flight `sol`."""
+final_position(m::Mesh, sol, i) = m.free[i] == 0 ? m.start[i] :
     SVector{3}(sol.u[end][3m.free[i]-2:3m.free[i]])
-report(m, "casadi_$solver_name", g, sol, seconds, final_position)
+
+"""Build the mesh with `make_mesh(saddle)` and the problem, fly it once to compile, then time it
+and print the report. The build time includes making the mesh, as in saddle/saddle_kernel.jl."""
+function run_saddle(make_mesh, name, grid, solver_name)
+    algorithm = solver(solver_name)
+    local m, prob
+    build_seconds = @elapsed begin
+        saddle = Saddle()
+        m = make_mesh(saddle)
+        prob = casadi_problem(saddle, m)
+    end
+    first_seconds = @elapsed sol = fly(prob, algorithm)
+    report_compile(build_seconds, first_seconds)
+    seconds = minimum(@elapsed(fly(prob, algorithm)) for _ in 1:REPEATS)
+    report(m, "$(name)_$solver_name", grid, sol, seconds, i -> final_position(m, sol, i))
+    return sol
+end
+
+if abspath(PROGRAM_FILE) == @__FILE__
+    g = isempty(ARGS) ? 4 : parse(Int, ARGS[1])
+    solver_name = length(ARGS) > 1 ? ARGS[2] : "fbdf"
+    run_saddle(saddle -> mesh(g, saddle), "casadi", g, solver_name)
+end
