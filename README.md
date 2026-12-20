@@ -568,14 +568,20 @@ benchmark.
 - **Step counts differ.** At tolerance 1e-6 OrdinaryDiffEq and the PR's solver choose different
   steps, so the tips only agree to about 1e-4 (they agree to about 1e-8 at tolerance 1e-9). This is why
   flight time is reported next to the time per step.
-- **Cold compile only.** Every run starts a new process, so every run pays the full compile cost,
-  not counting Julia's startup and package loading (see the note under the compile table).
-  CasADi caches its compiled kernels on disk, and a warm run builds in 5 ms; Julia 1.14 caches
-  compiled code on disk too. The driver records both (the `cache` column), and the compile tables
-  count the cold runs only: round 1 of the three-round sweep, and the earlier one-round sweeps, which
-  had Julia's cache off, except in the 1.14 MTK runs with the generated Jacobian and KLU, which were
-  made before the driver turned it off. A user of MTK could cache the compiled
-  model too. That was not done here, so the MTK numbers are an upper bound for such a user.
+- **The compile tables show the cold case.** Every run starts a new process, so it pays the
+  compile cost again, apart from what an on-disk cache saves; Julia's startup and package loading
+  are not counted (see the note under the compile table). CasADi caches its compiled kernels on
+  disk, and Julia 1.14 the machine code it compiles. The three-round sweeps measure both: round 1
+  starts with empty caches, the later rounds reuse them (the `cache` column). The compile tables
+  count only the runs with an empty cache, so they show the cost of a first run. With warm caches,
+  in round 3 of the main sweep, build and first solve together take 0.01–0.54 s for CasADi (the
+  first solve is most of it), 0.8–1.2 s for the Julia kernel with the block LU, 1.1–1.4 s for the
+  Julia kernel with FBDF, and 2.0–4.7 s for MTK up to N = 320 and 17.6 s at N = 1280. CasADi
+  from Julia runs on Julia 1.13, which has no such cache, so it compiles fully in every run
+  (4.4–4.8 s). For MTK a run only gains from the cache once the same N has run before, since it
+  generates new code for every N. The earlier one-round sweeps had Julia's cache off, except the
+  1.14 MTK runs with the generated Jacobian and KLU, which were made before the driver turned it
+  off.
 - **MTK as configured here.** The MTK settings are the ones a user would write by default
   (`mtkcompile`, `jac = true, sparse = true`, KLU), not a tuned configuration. The MTK version
   (11.48.0, the latest release at the time) may differ from the one SymbolicAWEModels.jl uses.
