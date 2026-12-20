@@ -68,8 +68,11 @@ more on Julia 1.14 with the workaround, and it still timed out.
 
 Julia 1.14 keeps the machine code it compiles in a cache on disk, shared by all sessions
 (`~/.julia/cache/v1.14/objcache-lmdb1`), so a run that repeats an earlier one loads its code
-instead of compiling it. `bin/bench.py` switches it off (`JULIA_OBJCACHE=0`), so the compile costs
-are those of a first run, as CasADi's with an empty kernel cache. The Julia kernel and MTK without
+instead of compiling it. The sweeps reported here switched it off (`JULIA_OBJCACHE=0`), so the compile costs
+are those of a first run, as CasADi's with an empty kernel cache. `bin/bench.py` now treats it as
+CasADi's cache: round 1 runs with an empty cache, later rounds share one per variant
+(`output/results/cache/julia/<variant>`), the `cache` column says which, and the compile table
+counts the cold runs only; `JULIA_OBJCACHE=0` still switches it off. The Julia kernel and MTK without
 a generated Jacobian were re-run that way for all N, and MTK with the generated Jacobian and the
 block LU for N = 5 to 320; the MTK runs with the generated Jacobian and KLU on Julia 1.14 were not,
 so their compile costs are with the cache on (see [Julia 1.14](#julia-114)).

@@ -6,8 +6,8 @@
 Needs matplotlib: .venv/bin/pip install matplotlib (or the package's `figures` extra).
 
 Several rounds of the same (N, variant) are reduced to their median. The compile cost is the
-build plus the first solve; for casadi only rows with an empty kernel cache (cache = cold) count,
-since that is the cost of the first run. A run that hit the time cap has no breakdown: its compile
+build plus the first solve; only rows with an empty cache count (cache = cold: casadi's kernel
+cache, Julia 1.14's code cache; n/a for Julia 1.13), since that is the cost of the first run. A run that hit the time cap has no breakdown: its compile
 cost is shown as a lower bound ">1800 s" and it has no steady-state numbers.
 """
 
@@ -129,7 +129,7 @@ def write_table(rows, data, timeouts, ns):
               "Flight time [s] (steps × time per step; the integration cost of one 5 s flight)",
               "flight_s", 3),
         table(data, timeouts, ns,
-              "Compile cost [s] (build + first solve; casadi with an empty kernel cache)",
+              "Compile cost [s] (build + first solve; with an empty kernel or code cache)",
               "compile_s", 3, bound=True),
         table(data, timeouts, ns, "– of which build [s]", "build_s", 3),
         table(data, timeouts, ns, "– of which first solve [s]", "first_s", 3),

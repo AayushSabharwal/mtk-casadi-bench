@@ -20,15 +20,18 @@ so an interrupted sweep keeps what it has.
 
 Environment: N, ROUNDS, CORE (default 2), MTK_TIMEOUT (seconds, default 1800), TIMEOUT (default
 3600, for the other variants), TOL (default 1e-6, passed to the MTK, casadi_jl and julia_kernel_<solver> variants
-only), VARIANTS (default the five above, space separated), JULIA_OBJCACHE (default 0: Julia
-1.14's on-disk cache of compiled code off, so every run compiles from scratch), JULIA_CHANNEL
+only), VARIANTS (default the five above, space separated), JULIA_OBJCACHE (set it to 0 to
+turn Julia 1.14's on-disk cache of compiled code off; by default it is on, cold in round 1 and
+warm after, as casadi's kernel cache), JULIA_CHANNEL
 (juliaup channel of the Julia variants, default 1.14+opt) and CASADI_JL_CHANNEL (that of the
 casadi_jl variants, default 1.13; CasADiNative.jl does not support 1.14 yet).
 """
 
 import csv
+import functools
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,8 +51,8 @@ MTK_TIMEOUT = float(os.environ.get("MTK_TIMEOUT", "1800"))
 TIMEOUT = float(os.environ.get("TIMEOUT", "3600"))
 VARIANTS = os.environ.get("VARIANTS", "casadi julia_kernel_block julia_kernel_fbdf_block "
                           "casadi_jl_fbdf_block mtk_fbdf_fd_block").split()
-JULIA = ["julia", "+" + os.environ.get("JULIA_CHANNEL", "1.14+opt")]
-JULIA_CASADI = ["julia", "+" + os.environ.get("CASADI_JL_CHANNEL", "1.13")]
+JULIA = ("julia", "+" + os.environ.get("JULIA_CHANNEL", "1.14+opt"))
+JULIA_CASADI = ("julia", "+" + os.environ.get("CASADI_JL_CHANNEL", "1.13"))
 
 
 def replace_once(text, old, new):
@@ -121,23 +124,40 @@ JULIA_KERNEL_ODE = ("julia_kernel_rodas5p", "julia_kernel_fbdf", "julia_kernel_r
                     "julia_kernel_fbdf_block")
 
 
+def julia_of(variant):
+    """The julia command of a variant, None for casadi."""
+    if variant == "casadi":
+        return None
+    return JULIA_CASADI if variant.startswith("casadi_jl_") else JULIA
+
+
+@functools.cache
+def has_objcache(julia):
+    """Whether this Julia caches JIT-compiled code on disk (1.14 and later)."""
+    if julia is None:
+        return False
+    done = subprocess.run(list(julia) + ["--startup-file=no", "-e", 'print(VERSION >= v"1.14-")'],
+                          capture_output=True, text=True)
+    return done.stdout.strip() == "true"
+
+
 def command(variant, n, timed):
     pin = ["taskset", "-c", CORE]
     if variant == "casadi":
         return pin + [str(ROOT / ".venv/bin/python"), str(timed / "chain.py"), str(n)]
     if variant in ("julia_kernel", "julia_kernel_block"):
         script = "chain_block.jl" if variant == "julia_kernel_block" else "chain.jl"
-        return pin + JULIA + [f"--project={MWE}", str(timed / script), str(n)]
+        return pin + list(JULIA) + [f"--project={MWE}", str(timed / script), str(n)]
     if variant in JULIA_KERNEL_ODE:
         solver = variant.removeprefix("julia_kernel_")
-        return pin + JULIA + [f"--project={ROOT / 'julia_kernel'}",
+        return pin + list(JULIA) + [f"--project={ROOT / 'julia_kernel'}",
                       str(ROOT / "julia_kernel/chain_julia_kernel.jl"), str(n), solver]
     if variant.startswith("casadi_jl_"):
         solver = variant.removeprefix("casadi_jl_")
-        return pin + JULIA_CASADI + [f"--project={ROOT / 'casadi_jl'}",
+        return pin + list(JULIA_CASADI) + [f"--project={ROOT / 'casadi_jl'}",
                       str(ROOT / "casadi_jl/chain_julia_casadi.jl"), str(n), solver]
     solver = variant.removeprefix("mtk_")
-    return pin + JULIA + [f"--project={ROOT / 'mtk'}", str(ROOT / "mtk/chain_mtk.jl"), str(n),
+    return pin + list(JULIA) + [f"--project={ROOT / 'mtk'}", str(ROOT / "mtk/chain_mtk.jl"), str(n),
                   solver]
 
 
@@ -158,15 +178,13 @@ def parse(output):
 
 
 def run(variant, n, rnd, timed, stopped):
-    # casadi caches its compiled kernels on disk: every round-1 run gets an empty cache, the later
-    # rounds share one that fills on first use, and a run is labelled by whether it found it empty. Julia compiles in process every time.
+    # casadi caches its compiled kernels on disk, and Julia 1.14 the machine code its JIT compiles
+    # (objcache). Both get the same treatment: every round-1 run gets an empty cache of its own, the
+    # later rounds share one per variant that fills on first use, and a run is labelled by whether
+    # it found it empty. Julia 1.13 has no such cache, so its runs are "n/a". JULIA_OBJCACHE=0 in
+    # the environment turns Julia's cache off.
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", JULIA_NUM_THREADS="1")
-    # Julia 1.14 keeps JIT-compiled machine code in an on-disk cache shared by all sessions
-    # (~/.julia/cache/v1.14/objcache-lmdb1), so a run that repeats an earlier one loads its code
-    # instead of compiling it. Off, so the compile cost is that of a first run, as casadi's with an
-    # empty kernel cache; JULIA_OBJCACHE=1 in the environment turns it back on.
-    env.setdefault("JULIA_OBJCACHE", "0")
-    cache = "n/a"
+    cache, cold_julia = "n/a", None
     if variant == "casadi":
         if rnd == 1:
             env["XDG_CACHE_HOME"] = tempfile.mkdtemp(prefix="cold_", dir=OUT)
@@ -175,12 +193,22 @@ def run(variant, n, rnd, timed, stopped):
             env["XDG_CACHE_HOME"] = str(warm)
         home = Path(env["XDG_CACHE_HOME"])
         cache = "warm" if any(home.rglob("*.so")) else "cold"
+    elif env.get("JULIA_OBJCACHE") != "0" and has_objcache(julia_of(variant)):
+        if rnd == 1:
+            objcache = cold_julia = Path(tempfile.mkdtemp(prefix="cold_julia_", dir=OUT))
+        else:
+            objcache = OUT / "cache" / "julia" / variant
+            objcache.mkdir(parents=True, exist_ok=True)
+        env["JULIA_OBJCACHE_PATH"] = str(objcache)
+        cache = "warm" if any(f.is_file() for f in objcache.rglob("*")) else "cold"
     if variant.startswith(("mtk", "casadi_jl")) or variant in JULIA_KERNEL_ODE:
         env["TOL"] = os.environ.get("TOL", "1e-6")
     row = dict.fromkeys(FIELDS, "")
     row.update(round=rnd, n=n, variant=variant, cache=cache, load1=os.getloadavg()[0])
     if variant in stopped:
         row["status"] = f"skipped (>{stopped[variant]} at a smaller N)"
+        if cold_julia:
+            shutil.rmtree(cold_julia, ignore_errors=True)
         return row
     limit = MTK_TIMEOUT if variant.startswith("mtk") else TIMEOUT
     start = time.time()
@@ -196,6 +224,9 @@ def run(variant, n, rnd, timed, stopped):
         row["wall_s"] = limit
         row["status"] = "timeout"
         stopped[variant] = f"{limit:.0f} s"
+    finally:
+        if cold_julia:
+            shutil.rmtree(cold_julia, ignore_errors=True)
     return row
 
 
