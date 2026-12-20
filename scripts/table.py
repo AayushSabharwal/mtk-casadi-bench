@@ -60,9 +60,13 @@ VARIANTS = ALL_VARIANTS
 ALL_SADDLE = [
     ("saddle_kernel_fbdf", "kernel, FBDF"),
     ("saddle_kernel_fbdf_schur", "kernel, FBDF, Schur complement"),
+    ("saddle_casadi_fbdf", "CasADi from Julia, FBDF"),
+    ("saddle_casadi_fbdf_schur", "CasADi from Julia, FBDF, Schur complement"),
     ("saddle_mtk_fbdf", "MTK, FBDF, finite-difference Jacobian"),
     ("saddle_kernel_rodas5p", "kernel, Rodas5P"),
     ("saddle_kernel_rodas5p_schur", "kernel, Rodas5P, Schur complement"),
+    ("saddle_casadi_rodas5p", "CasADi from Julia, Rodas5P"),
+    ("saddle_casadi_rodas5p_schur", "CasADi from Julia, Rodas5P, Schur complement"),
     ("saddle_mtk_rodas5p", "MTK, Rodas5P, finite-difference Jacobian"),
 ]
 SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "julia_kernel_block": "Julia kernel block",

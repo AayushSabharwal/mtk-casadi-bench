@@ -586,27 +586,42 @@ tolerance is 1e-6, as for the chain, and the block LU does not apply, so all var
 |---|---|
 | kernel, KLU | `saddle/saddle_kernel.jl`: a hand-written spring kernel, its Jacobian from ForwardDiff, as `julia_kernel/chain_julia_kernel.jl` |
 | kernel, Schur complement | the same, with KLU on the Schur complement of the positions (`saddle/schur_klu.jl`, see below) |
+| CasADi from Julia, KLU or Schur complement | `saddle/saddle_casadi.jl`: the spring kernel in CasADiNative.jl, mapped over the springs and compiled to C with its Jacobian, as `casadi_jl/chain_julia_casadi.jl`; Julia 1.13, in the `casadi_jl` project |
 | MTK | `saddle/saddle_mtk.jl`: `mtkcompile`, no generated Jacobian: sparse finite differences on MTK's pattern, as `mtk_fbdf_fd` |
 
 MTK with the generated Jacobian is left out: at g = 10 it took 52 s for build and first solve
 (6.6 + 45.7 s), against 5.6 s without, for the same time per step.
 
-One run each with FBDF, on Julia 1.14.0-rc1, by hand (not with `bin/bench`, not pinned to a core,
-with the code cache on; the kernel's build and first solve are with its code already in the
-cache, about 2.9 s at g = 4 with an empty one):
+One run each with FBDF, by hand (not with `bin/bench`, not pinned to a core), on Julia 1.14.0-rc1
+with the code cache on, and CasADi from Julia on Julia 1.13.5 (no code cache). The kernel's build
+and first solve are with its code already in the cache (about 2.9 s at g = 4 with an empty one).
 
-| g | states | springs | kernel, KLU [µs/step] | kernel, Schur [µs/step] | MTK [µs/step] | kernel, KLU, flight [s] | kernel, Schur, flight [s] | MTK flight [s] | kernel, KLU / Schur, build + first solve [s] | MTK build + first solve [s] |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 4 | 78 | 36 | 3.9 | 3.2 | 3.8 | 0.026 | 0.021 | 0.025 | 1.1 / 1.2 | 3.1 |
-| 10 | 870 | 324 | 48.0 | 38.3 | 48.4 | 0.23 | 0.18 | 0.23 | 1.3 / 1.4 | 5.6 |
-| 20 | 4,110 | 1,444 | 378 | 271 | 379 | 1.68 | 1.21 | 1.70 | 2.7 / 2.4 | 26.6 |
-| 40 | 17,790 | 6,084 | 2,395 | 1,526 | 2,650 | 9.5 | 6.1 | 10.5 | 11.0 / 7.6 | 321 (57 + 263) |
+**Time per step** [µs]:
 
-All three agree on the final positions to 1e-7 m or better and on the step counts to 2 % (3972,
-3978 and 3971 steps at g = 40). The kernel with KLU is as fast per step as MTK without a generated
-Jacobian up to g = 20 and 10 % faster at g = 40; with the Schur complement it is 16–42 % faster
-than MTK. MTK's compile cost grows with the size of the model, to more than 5 minutes at g = 40,
-while the kernel's does not (its code is the same for every g; MTK's generated code differs).
+| g | states | springs | kernel, KLU | kernel, Schur | CasADi from Julia, KLU | CasADi from Julia, Schur | MTK |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 78 | 36 | 3.9 | 3.2 | 4.4 | 3.7 | 3.8 |
+| 10 | 870 | 324 | 48.0 | 38.3 | 53.2 | 42.0 | 48.4 |
+| 20 | 4,110 | 1,444 | 378 | 271 | 365 | 274 | 379 |
+| 40 | 17,790 | 6,084 | 2,395 | 1,526 | 2,707 | 1,737 | 2,650 |
+
+**Build + first solve** [s] (KLU / Schur complement):
+
+| g | kernel | CasADi from Julia | MTK |
+|---:|---:|---:|---:|
+| 4 | 1.1 / 1.2 | 4.4 / 5.0 | 3.1 |
+| 10 | 1.3 / 1.4 | 4.6 / 5.1 | 5.6 |
+| 20 | 2.7 / 2.4 | 6.0 / 6.2 | 26.6 |
+| 40 | 11.0 / 7.6 | 15.3 / 12.1 | 321 (57 + 263) |
+
+All agree on the final positions to 1e-7 m or better and on the step counts to 3 % (3972, 3978,
+3976, 3974 and 3971 steps at g = 40). The kernel with KLU is as fast per step as MTK without a
+generated Jacobian up to g = 20 and 10 % faster at g = 40; with the Schur complement it is 16–42 %
+faster than MTK. CasADi from Julia is within 16 % of the kernel with the same linear solver (and
+slightly faster with KLU at g = 20). MTK's compile cost grows with the size of the model, to more
+than 5 minutes at g = 40, while the kernel's and CasADi's do not: the kernel's code is the same
+for every g, and CasADi's generated C has one copy of the spring kernel, mapped over the springs,
+so its build (generating and compiling the C) stays at 2.2–2.3 s; what grows is the first solve.
 
 **Tuning the kernel.** A profile of one flight at g = 20 with KLU on the whole matrix: 64 % of the
 time in KLU's triangular solves (about 2.5 per step, 108 µs each), 21 % in the right-hand side,
@@ -716,7 +731,9 @@ set `JULIAUP_CHANNEL=1.13` to run them on Julia 1.13.
 
 The [saddle form](#saddle-form) is not in the default sweep. Its variants, `saddle_kernel_fbdf`,
 `saddle_kernel_fbdf_schur`, `saddle_mtk_fbdf`, `saddle_kernel_rodas5p`,
-`saddle_kernel_rodas5p_schur` and `saddle_mtk_rodas5p`, run when named in `VARIANTS`,
+`saddle_kernel_rodas5p_schur`, `saddle_mtk_rodas5p` and `saddle_casadi_fbdf`,
+`saddle_casadi_fbdf_schur`, `saddle_casadi_rodas5p` and `saddle_casadi_rodas5p_schur` (on Julia
+1.13, as the `casadi_jl` variants), run when named in `VARIANTS`,
 for the grid sizes in `GRID` (default 4 10 20 40) instead of `N`; their `n` column in
 `results.csv` is the grid size, and `scripts/table.py` gives them tables of their own, not in the
 plot. In the sweep, or each on its own:
@@ -726,6 +743,7 @@ julia --project=saddle -e 'using Pkg; Pkg.instantiate()'
 ROUNDS=1 VARIANTS="saddle_kernel_fbdf saddle_mtk_fbdf" bin/bench   # grid sizes 4 to 40
 julia --project=saddle saddle/saddle_kernel.jl 20 fbdf   # grid size 20; or fbdf_schur, rodas5p, rodas5p_schur
 julia --project=saddle saddle/saddle_mtk.jl 20 fbdf      # or rodas5p
+julia +1.13 --project=casadi_jl saddle/saddle_casadi.jl 20 fbdf   # or fbdf_schur, rodas5p, rodas5p_schur
 ```
 
 The multithreaded variants are not in the sweep; the

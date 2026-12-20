@@ -16,6 +16,7 @@
 # symbolic analysis is done once and kept.
 
 using LinearSolve, SparseArrays, KLU
+using LinearAlgebra: ldiv!
 import LinearSolve: SciMLBase, LinearVerbosity
 
 struct SchurKLU <: LinearSolve.AbstractFactorization end

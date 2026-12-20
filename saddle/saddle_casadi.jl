@@ -1,0 +1,204 @@
+# The saddle form of saddle/mesh.jl with CasADi from Julia (CasADiNative.jl, no Python), as
+# casadi_jl/chain_julia_casadi.jl does for the chain: one spring written once as a CasADi SX
+# function and compiled with its Jacobian to C, mapped over the springs by CasADi, so that the
+# generated C loops over one copy of it and its size does not grow with the mesh. Two functions
+# are generated: the right-hand side and the spring Jacobians of all springs, which Julia adds into
+# a sparse Jacobian through index arrays planned once. The integration is done by OrdinaryDiffEq
+# (Rodas5P or FBDF) with KLU, on the whole matrix or (_schur) on its Schur complement
+# (saddle/schur_klu.jl), as in saddle/saddle_kernel.jl.
+#
+# The state is that of saddle/saddle_kernel.jl: the positions of the free nodes, three each, then
+# their velocities. The springs' inputs are gathered from it, and from the fixed nodes' positions,
+# by indexing; each free node has at most four springs, so the forces are added up with four more
+# gathers instead of a scatter.
+#
+# CasADiNative.jl supports Julia 1.10 to 1.13 only (one binary per Julia minor), so it runs in the
+# casadi_jl project:
+#
+#     julia +1.13 --project=casadi_jl -e 'using Pkg; Pkg.instantiate()'
+#     julia +1.13 --project=casadi_jl saddle/saddle_casadi.jl [gridsize] [rodas5p|fbdf][_schur]
+
+import CasADiNative as ca
+using OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU, SparseArrays, Libdl
+include(joinpath(@__DIR__, "mesh.jl"))
+include(joinpath(@__DIR__, "schur_klu.jl"))
+
+"""The kernel and its Jacobian: the pull of one spring on its first node, as an acceleration (the
+second node gets minus it), from pos_a, pos_b, vel_a, vel_b; and its 3 × 12 Jacobian in those
+inputs."""
+function spring_kernel(saddle)
+    pos_a, pos_b, vel_a, vel_b = (ca.SX.sym(name, 3) for name in ("pos_a", "pos_b", "vel_a", "vel_b"))
+    delta = pos_b - pos_a
+    len = ca.norm_2(delta)
+    unit = delta / len
+    tension = saddle.stiffness * (len - saddle.rest) + saddle.damping * ca.dot(vel_b - vel_a, unit)
+    pull = (tension / saddle.mass) * unit
+    inputs = [pos_a, pos_b, vel_a, vel_b]
+    return ca.Function("spring", inputs, [pull]),
+           ca.Function("spring_jacobian", inputs, [ca.densify(ca.jacobian(pull, vcat(inputs...)))])
+end
+
+"""The right-hand side as an MX vector of the MX state `x`, and the spring Jacobians of all
+springs as a dense 3 × 12s MX matrix (column-major: spring k's block is columns 12k - 11 to 12k)."""
+function saddle_functions(x, saddle, m::Mesh)
+    nfree, nsprings = count(>(0), m.free), length(m.springs)
+    fixed = findall(==(0), m.free)
+    # the columns of all nodes' positions: the free nodes' from the state, then the fixed ones'
+    column = zeros(Int, length(m.start))
+    column[m.free .> 0] .= m.free[m.free .> 0]
+    column[fixed] .= nfree .+ (1:length(fixed))
+    positions = hcat(ca.reshape(x[1:3nfree], 3, nfree),
+                     ca.MX(ca.DM(reduce(hcat, m.start[fixed]))))
+    velocities = hcat(ca.reshape(x[3nfree+1:6nfree], 3, nfree), ca.MX.zeros(3, 1))
+    velocity_column = [m.free[i] > 0 ? m.free[i] : nfree + 1 for i in eachindex(m.start)]
+    a, b = first.(m.springs), last.(m.springs)
+    inputs = (positions[:, column[a]], positions[:, column[b]],
+              velocities[:, velocity_column[a]], velocities[:, velocity_column[b]])
+    spring, spring_jacobian = spring_kernel(saddle)
+    pulls = ca.map(spring, nsprings)(inputs...)
+    # the pulls on each free node: +pull as a spring's first node, -pull as its second, up to four,
+    # padded with a zero column
+    signed = hcat(pulls, -pulls, ca.MX.zeros(3, 1))
+    incident = [Int[] for _ in 1:nfree]
+    for (k, (i, j)) in enumerate(m.springs)
+        m.free[i] > 0 && push!(incident[m.free[i]], k)
+        m.free[j] > 0 && push!(incident[m.free[j]], nsprings + k)
+    end
+    degree = maximum(length, incident)
+    acc = -(saddle.drag / saddle.mass) * velocities[:, 1:nfree]
+    for d in 1:degree
+        acc += signed[:, [d <= length(c) ? c[d] : 2nsprings + 1 for c in incident]]
+    end
+    rhs = vcat(x[3nfree+1:6nfree], ca.vec(acc))
+    return rhs, ca.map(spring_jacobian, nsprings)(inputs...)
+end
+
+"""State index of component c (1 to 3) of node i's position (offset 0) or velocity (offset
+3nfree); 0 for a fixed node."""
+index(m, i, c, offset) = m.free[i] == 0 ? 0 : offset + 3m.free[i] - 3 + c
+
+"""The Jacobian's sparse pattern (with its diagonal, so that the solvers' W = M/(γh) - J shares
+it), the places of the kinematic block d(pos)/d(vel) = I and of the diagonal of the velocity
+block (the world-frame damping) in it, and for every entry of the spring Jacobians (in their
+column-major order) its place in the pattern and its sign (0: a fixed node)."""
+function jacobian_plan(m::Mesh)
+    nfree = count(>(0), m.free)
+    # input j (1 to 12) of spring k = (a, b): (pos_a, pos_b, vel_a, vel_b)
+    column((a, b), j) = index(m, isodd(cld(j, 3)) ? a : b, mod1(j, 3), j > 6 ? 3nfree : 0)
+    entries = [(index(m, ends[side], i, 3nfree), column(ends, j), side == 1 ? 1.0 : -1.0)
+               for ends in m.springs for j in 1:12 for i in 1:3 for side in 1:2]
+    used = [e for e in entries if e[1] > 0 && e[2] > 0]
+    pattern = sparse([1:6nfree; 1:3nfree; first.(used)],
+                     [1:6nfree; 3nfree+1:6nfree; getindex.(used, 2)], 0.0)
+    slot(row, col) = pattern.colptr[col] - 1 +
+                     searchsortedfirst(view(rowvals(pattern), nzrange(pattern, col)), row)
+    places = [row > 0 && col > 0 ? slot(row, col) : 0 for (row, col, _) in entries]
+    signs = [row > 0 && col > 0 ? sign : 0.0 for (row, col, sign) in entries]
+    velocities = 3nfree+1:6nfree
+    return pattern, slot.(1:3nfree, velocities), slot.(velocities, velocities),
+           reshape(places, 2, :), reshape(signs, 2, :)
+end
+
+"""A compiled CasADi function with one input and one output, called through its C entry point."""
+struct Compiled
+    entry::Ptr{Cvoid}
+    arg::Vector{Ptr{Float64}}
+    res::Vector{Ptr{Float64}}
+    iw::Vector{Int}  # casadi_int is a 64-bit integer
+    w::Vector{Float64}
+end
+
+"""Write `functions` to one C file, compile it and look up each function's entry point."""
+function compile_functions(functions, directory)
+    generator = ca.CodeGenerator("saddle", Dict("with_header" => false))
+    foreach(f -> ca.add(generator, f), functions)
+    source = ca.generate(generator, directory * "/")
+    library = joinpath(directory, "saddle." * Libdl.dlext)
+    # the flags of the PR's codegen.py, without -ffast-math
+    run(`cc -O3 -march=native -fPIC -shared $source -o $library -lm`)
+    handle = Libdl.dlopen(library)
+    return map(functions) do f
+        name = ca.name(f)
+        sizes = [Ref{Int}(0) for _ in 1:4]  # arg, res, iw, w
+        ccall(Libdl.dlsym(handle, name * "_work"), Cint,
+              (Ref{Int}, Ref{Int}, Ref{Int}, Ref{Int}), sizes[1], sizes[2], sizes[3], sizes[4])
+        Compiled(Libdl.dlsym(handle, name), fill(C_NULL, max(sizes[1][], 1)),
+                 fill(C_NULL, max(sizes[2][], 1)), zeros(Int, sizes[3][]), zeros(sizes[4][]))
+    end
+end
+
+"""out = f(x), with `out` the output's nonzeros in CasADi's (column-major) order."""
+function call!(f::Compiled, out::AbstractVector{Float64}, x::AbstractVector{Float64})
+    GC.@preserve x out begin
+        f.arg[1] = pointer(x)
+        f.res[1] = pointer(out)
+        ccall(f.entry, Cint, (Ptr{Ptr{Float64}}, Ptr{Ptr{Float64}}, Ptr{Int}, Ptr{Float64}, Cint),
+              f.arg, f.res, f.iw, f.w, 0)
+    end
+    return out
+end
+
+"""What the right-hand side and the Jacobian need, passed to them as the ODE's parameters."""
+struct Model
+    rhs::Compiled
+    spring_jacobians::Compiled
+    values::Vector{Float64}  # the spring Jacobians of all springs, 36 per spring
+    kinematic::Vector{Int}
+    diagonal::Vector{Int}
+    drag::Float64            # the world-frame damping over the mass
+    places::Matrix{Int}
+    signs::Matrix{Float64}
+end
+
+rate!(du, u, model, t) = (call!(model.rhs, du, u); nothing)
+
+function jacobian!(J, u, model, t)
+    call!(model.spring_jacobians, model.values, u)
+    values = nonzeros(J)
+    fill!(values, 0.0)
+    values[model.kinematic] .= 1.0
+    values[model.diagonal] .= -model.drag
+    @inbounds for (e, value) in enumerate(model.values), side in 1:2
+        place = model.places[side, e]
+        place > 0 && (values[place] += model.signs[side, e] * value)
+    end
+    return nothing
+end
+
+time_gradient!(dT, u, model, t) = (fill!(dT, 0.0); nothing)  # the system is autonomous
+
+g = isempty(ARGS) ? 4 : parse(Int, ARGS[1])
+solver_name = length(ARGS) > 1 ? ARGS[2] : "fbdf"
+# rodas5p or fbdf with KLU; rodas5p_schur or fbdf_schur with KLU on the Schur complement
+method, linear = split(solver_name * "_klu", "_")[1:2]
+linsolve = linear == "klu" ? KLUFactorization() : linear == "schur" ? SchurKLU() :
+           error("unknown linear solver $linear")
+algorithm = method == "fbdf" ? FBDF(; linsolve) : method == "rodas5p" ? Rodas5P(; linsolve) :
+            error("solver must be rodas5p, fbdf, rodas5p_schur or fbdf_schur")
+
+build_seconds = @elapsed begin
+    saddle = Saddle()
+    m = mesh(g, saddle)
+    nfree = count(>(0), m.free)
+    x = ca.MX.sym("x", 6nfree)
+    rhs, spring_jacobians = saddle_functions(x, saddle, m)
+    rhs_c, spring_jacobians_c = compile_functions(
+        [ca.Function("rhs", [x], [rhs]), ca.Function("spring_jacobians", [x], [spring_jacobians])],
+        mktempdir())
+    pattern, kinematic, diagonal, places, signs = jacobian_plan(m)
+    model = Model(rhs_c, spring_jacobians_c, zeros(36length(m.springs)), kinematic, diagonal,
+                  saddle.drag / saddle.mass, places, signs)
+    u0 = zeros(6nfree)
+    for i in eachindex(m.start)
+        m.free[i] > 0 && (u0[3m.free[i]-2:3m.free[i]] = m.start[i])
+    end
+    prob = ODEProblem(ODEFunction(rate!; jac = jacobian!, tgrad = time_gradient!,
+                                  jac_prototype = pattern), u0, (0.0, DURATION), model)
+end
+
+first_seconds = @elapsed sol = fly(prob, algorithm)
+report_compile(build_seconds, first_seconds)
+seconds = minimum(@elapsed(fly(prob, algorithm)) for _ in 1:REPEATS)
+final_position(i) = m.free[i] == 0 ? m.start[i] :
+    SVector{3}(sol.u[end][3m.free[i]-2:3m.free[i]])
+report(m, "casadi_$solver_name", g, sol, seconds, final_position)
