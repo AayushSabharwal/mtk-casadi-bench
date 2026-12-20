@@ -12,6 +12,11 @@
 # by indexing; each free node has at most four springs, so the forces are added up with four more
 # gathers instead of a scatter.
 #
+# Each free node can have a mass of its own, and gravity can pull in -z (saddle/saddle_from_yaml.jl
+# takes both from the YAML file); by default every node has the mass of `Saddle()` and there is no
+# gravity, as in saddle/mesh.jl. The spring kernel gives forces; the right-hand side divides each
+# node's sum by its mass, and the Jacobian scales each row by it.
+#
 # CasADiNative.jl supports Julia 1.10 to 1.13 only (one binary per Julia minor), so it runs in the
 # casadi_jl project:
 #
@@ -23,24 +28,24 @@ using OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU, SparseArray
 include(joinpath(@__DIR__, "mesh.jl"))
 include(joinpath(@__DIR__, "schur_klu.jl"))
 
-"""The kernel and its Jacobian: the pull of one spring on its first node, as an acceleration (the
-second node gets minus it), from pos_a, pos_b, vel_a, vel_b; and its 3 × 12 Jacobian in those
-inputs."""
+"""The kernel and its Jacobian: the pull of one spring on its first node, as a force (the second
+node gets minus it), from pos_a, pos_b, vel_a, vel_b; and its 3 × 12 Jacobian in those inputs."""
 function spring_kernel(saddle)
     pos_a, pos_b, vel_a, vel_b = (ca.SX.sym(name, 3) for name in ("pos_a", "pos_b", "vel_a", "vel_b"))
     delta = pos_b - pos_a
     len = ca.norm_2(delta)
     unit = delta / len
     tension = saddle.stiffness * (len - saddle.rest) + saddle.damping * ca.dot(vel_b - vel_a, unit)
-    pull = (tension / saddle.mass) * unit
+    pull = tension * unit
     inputs = [pos_a, pos_b, vel_a, vel_b]
     return ca.Function("spring", inputs, [pull]),
            ca.Function("spring_jacobian", inputs, [ca.densify(ca.jacobian(pull, vcat(inputs...)))])
 end
 
 """The right-hand side as an MX vector of the MX state `x`, and the spring Jacobians of all
-springs as a dense 3 × 12s MX matrix (column-major: spring k's block is columns 12k - 11 to 12k)."""
-function saddle_functions(x, saddle, m::Mesh)
+springs as a dense 3 × 12s MX matrix (column-major: spring k's block is columns 12k - 11 to 12k).
+`masses` are those of the free nodes [kg], `gravity` the acceleration of gravity [m/s², in -z]."""
+function saddle_functions(x, saddle, m::Mesh, masses, gravity)
     nfree, nsprings = count(>(0), m.free), length(m.springs)
     fixed = findall(==(0), m.free)
     # the columns of all nodes' positions: the free nodes' from the state, then the fixed ones'
@@ -65,9 +70,13 @@ function saddle_functions(x, saddle, m::Mesh)
         m.free[j] > 0 && push!(incident[m.free[j]], nsprings + k)
     end
     degree = maximum(length, incident)
-    acc = -(saddle.drag / saddle.mass) * velocities[:, 1:nfree]
+    force = -saddle.drag * velocities[:, 1:nfree]
     for d in 1:degree
-        acc += signed[:, [d <= length(c) ? c[d] : 2nsprings + 1 for c in incident]]
+        force += signed[:, [d <= length(c) ? c[d] : 2nsprings + 1 for c in incident]]
+    end
+    acc = ca.times(force, ca.MX(ca.DM(repeat(1 ./ masses', 3))))
+    if gravity != 0
+        acc += ca.MX(ca.DM([zeros(2, nfree); fill(-gravity, 1, nfree)]))
     end
     rhs = vcat(x[3nfree+1:6nfree], ca.vec(acc))
     return rhs, ca.map(spring_jacobian, nsprings)(inputs...)
@@ -79,9 +88,10 @@ index(m, i, c, offset) = m.free[i] == 0 ? 0 : offset + 3m.free[i] - 3 + c
 
 """The Jacobian's sparse pattern (with its diagonal, so that the solvers' W = M/(γh) - J shares
 it), the places of the kinematic block d(pos)/d(vel) = I and of the diagonal of the velocity
-block (the world-frame damping) in it, and for every entry of the spring Jacobians (in their
-column-major order) its place in the pattern and its sign (0: a fixed node)."""
-function jacobian_plan(m::Mesh)
+block (the world-frame damping) in it, with the damping over the mass of each velocity row, and
+for every entry of the spring Jacobians (in their column-major order) its place in the pattern
+and its factor: the sign over the mass of the node of its row (0: a fixed node)."""
+function jacobian_plan(m::Mesh, saddle, masses)
     nfree = count(>(0), m.free)
     # input j (1 to 12) of spring k = (a, b): (pos_a, pos_b, vel_a, vel_b)
     column((a, b), j) = index(m, isodd(cld(j, 3)) ? a : b, mod1(j, 3), j > 6 ? 3nfree : 0)
@@ -93,10 +103,11 @@ function jacobian_plan(m::Mesh)
     slot(row, col) = pattern.colptr[col] - 1 +
                      searchsortedfirst(view(rowvals(pattern), nzrange(pattern, col)), row)
     places = [row > 0 && col > 0 ? slot(row, col) : 0 for (row, col, _) in entries]
-    signs = [row > 0 && col > 0 ? sign : 0.0 for (row, col, sign) in entries]
+    mass(row) = masses[cld(row - 3nfree, 3)]  # of the node of velocity row `row`
+    factors = [row > 0 && col > 0 ? sign / mass(row) : 0.0 for (row, col, sign) in entries]
     velocities = 3nfree+1:6nfree
     return pattern, slot.(1:3nfree, velocities), slot.(velocities, velocities),
-           reshape(places, 2, :), reshape(signs, 2, :)
+           saddle.drag ./ mass.(velocities), reshape(places, 2, :), reshape(factors, 2, :)
 end
 
 """A compiled CasADi function with one input and one output, called through its C entry point."""
@@ -145,9 +156,9 @@ struct Model
     values::Vector{Float64}  # the spring Jacobians of all springs, 36 per spring
     kinematic::Vector{Int}
     diagonal::Vector{Int}
-    drag::Float64            # the world-frame damping over the mass
+    drag::Vector{Float64}    # the world-frame damping over the mass, of each velocity row
     places::Matrix{Int}
-    signs::Matrix{Float64}
+    factors::Matrix{Float64} # sign over mass of each spring Jacobian entry, on both sides
 end
 
 rate!(du, u, model, t) = (call!(model.rhs, du, u); nothing)
@@ -157,10 +168,10 @@ function jacobian!(J, u, model, t)
     values = nonzeros(J)
     fill!(values, 0.0)
     values[model.kinematic] .= 1.0
-    values[model.diagonal] .= -model.drag
+    values[model.diagonal] .= .-model.drag
     @inbounds for (e, value) in enumerate(model.values), side in 1:2
         place = model.places[side, e]
-        place > 0 && (values[place] += model.signs[side, e] * value)
+        place > 0 && (values[place] += model.factors[side, e] * value)
     end
     return nothing
 end
@@ -177,18 +188,21 @@ function solver(solver_name)
 end
 
 """The ODE problem of mesh `m`: the right-hand side and the spring Jacobians compiled to C, the
-Jacobian's pattern planned once, and the free nodes at rest at their start positions. Shared with
+Jacobian's pattern planned once, and the free nodes at rest at their start positions. `masses`
+are those of the free nodes [kg], in their order, and `gravity` [m/s²] pulls in -z. Shared with
 saddle/saddle_from_yaml.jl."""
-function casadi_problem(saddle, m::Mesh)
+function casadi_problem(saddle, m::Mesh; masses = fill(saddle.mass, count(>(0), m.free)),
+                        gravity = 0.0)
     nfree = count(>(0), m.free)
+    length(masses) == nfree || throw(ArgumentError("need one mass for each of the $nfree free nodes"))
     x = ca.MX.sym("x", 6nfree)
-    rhs, spring_jacobians = saddle_functions(x, saddle, m)
+    rhs, spring_jacobians = saddle_functions(x, saddle, m, masses, gravity)
     rhs_c, spring_jacobians_c = compile_functions(
         [ca.Function("rhs", [x], [rhs]), ca.Function("spring_jacobians", [x], [spring_jacobians])],
         mktempdir())
-    pattern, kinematic, diagonal, places, signs = jacobian_plan(m)
+    pattern, kinematic, diagonal, drag, places, factors = jacobian_plan(m, saddle, masses)
     model = Model(rhs_c, spring_jacobians_c, zeros(36length(m.springs)), kinematic, diagonal,
-                  saddle.drag / saddle.mass, places, signs)
+                  drag, places, factors)
     u0 = zeros(6nfree)
     for i in eachindex(m.start)
         m.free[i] > 0 && (u0[3m.free[i]-2:3m.free[i]] = m.start[i])
@@ -202,14 +216,17 @@ final_position(m::Mesh, sol, i) = m.free[i] == 0 ? m.start[i] :
     SVector{3}(sol.u[end][3m.free[i]-2:3m.free[i]])
 
 """Build the mesh with `make_mesh(saddle)` and the problem, fly it once to compile, then time it
-and print the report. The build time includes making the mesh, as in saddle/saddle_kernel.jl."""
+and print the report. The build time includes making the mesh, as in saddle/saddle_kernel.jl.
+`make_mesh` returns the mesh, or the mesh and the keyword arguments of `casadi_problem` (the
+masses and gravity)."""
 function run_saddle(make_mesh, name, grid, solver_name)
     algorithm = solver(solver_name)
     local m, prob
     build_seconds = @elapsed begin
         saddle = Saddle()
-        m = make_mesh(saddle)
-        prob = casadi_problem(saddle, m)
+        made = make_mesh(saddle)
+        m, options = made isa Mesh ? (made, (;)) : made
+        prob = casadi_problem(saddle, m; options...)
     end
     first_seconds = @elapsed sol = fly(prob, algorithm)
     report_compile(build_seconds, first_seconds)
