@@ -81,10 +81,12 @@ def collect(rows):
             timeouts[key] = row["wall_s"]
         if row["status"] != "ok":
             continue
-        for metric in ("steps", "us_per_step", "flight_s", "build_s", "first_s"):
+        for metric in ("steps", "us_per_step", "flight_s"):
             data[key][metric].append(row[metric])
-        if row["cache"] != "warm":
+        if row["cache"] != "warm":  # the compile cost and its parts: the first run's only
             data[key]["compile_s"].append(row["build_s"] + row["first_s"])
+            data[key]["build_s"].append(row["build_s"])
+            data[key]["first_s"].append(row["first_s"])
     return data, timeouts
 
 
