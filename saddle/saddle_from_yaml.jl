@@ -5,14 +5,19 @@
 # From the file come the nodes (start position, fixed or not), the mass of each free node (`mass`,
 # 1 kg if not given, as in examples/saddle_form.jl), the springs (pairs of nodes) and, if asked
 # for with the argument `gravity`, the acceleration of gravity `params.g`, pulling in -z. Without
-# it there is no gravity, as in examples/saddle_form.jl, which sets g_earth = 0. As there, the
-# spring parameters k and c of the file are not used: the springs get those of `Saddle()` in
-# saddle/mesh.jl (unit stiffness 24 N, unit damping 1 Ns, rest length 0.01 m), and the free nodes
-# a world-frame damping of 1 Ns/m. The other `params` (wind, air density, tether, time step,
-# tolerances) are not used either.
+# it there is no gravity, as in examples/saddle_form.jl, which sets g_earth = 0.
+#
+# With the argument `springs`, each spring gets the `k` and `c` of its line in `connections`
+# (if missing, the `k` and `c` of `params`), read as a unit stiffness [N] and a unit damping [Ns],
+# the role of the unit_stiffness and unit_damping that examples/saddle_form.jl passes for all
+# springs, and divided by the rest length as there: k = 9 gives 900 N/m, c = 1 gives 100 Ns/m.
+# Without it, as in examples/saddle_form.jl, the k and c of the file are not used and all springs
+# get those of `Saddle()` in saddle/mesh.jl (unit stiffness 24 N, unit damping 1 Ns). The rest
+# length is that of `Saddle()` (0.01 m), and the free nodes get a world-frame damping of 1 Ns/m.
+# The other `params` (l0, wind, air density, tether, time step, tolerances) are not used.
 #
 #     julia +1.13 --project=casadi_jl -e 'using Pkg; Pkg.instantiate()'
-#     julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl [file.yaml] [rodas5p|fbdf][_schur] [gravity]
+#     julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl [file.yaml] [rodas5p|fbdf][_schur] [gravity] [springs]
 #
 # The default file is saddle/data/saddle_gridsize4.yaml. The YAML files number the nodes as
 # saddle/mesh.jl does, but list the springs in another order and give the positions to 10 digits,
@@ -24,9 +29,11 @@ include(joinpath(@__DIR__, "saddle_casadi.jl"))
 
 """The mesh of a YAML file of the saddle form (its nodes' start positions, which of them are free,
 numbered in the order of the file, and its springs, as pairs of one-based node indices), and the
-keyword arguments of `casadi_problem`: the masses of the free nodes and, with `gravity = true`,
-the acceleration of gravity `params.g` of the file (0 without)."""
-function read_mesh(file, saddle = Saddle(); gravity = false)
+keyword arguments of `casadi_problem`: the masses of the free nodes; with `gravity = true`, the
+acceleration of gravity `params.g` of the file (0 without); and with `springs = true`, the
+stiffness and damping of each spring, its unit values k and c over the rest length (without, those
+of `saddle` for all)."""
+function read_mesh(file, saddle = Saddle(); gravity = false, springs = false)
     data = YAML.load_file(file)
     offset = get(data, "one_based", true) ? 0 : 1
     nodes = data["nodes"]
@@ -35,23 +42,38 @@ function read_mesh(file, saddle = Saddle(); gravity = false)
     masses = [Float64(get(node, "mass", 1)) for (i, node) in enumerate(nodes) if !fixed[i]]
     all(>(0), masses) || error("every free node needs a positive mass")
     g = gravity ? Float64(data["params"]["g"]) : 0.0
-    springs = [(Int(c["i"]) + offset, Int(c["j"]) + offset) for c in data["connections"]]
-    for (a, b) in springs
+    connections = data["connections"]
+    ends = [(Int(c["i"]) + offset, Int(c["j"]) + offset) for c in connections]
+    for (a, b) in ends
         all(in(eachindex(nodes)), (a, b)) || error("spring ($a, $b) joins a node that is not in the file")
     end
     free = zeros(Int, length(nodes))
     free[.!fixed] .= 1:count(.!fixed)
-    return Mesh(start, free, springs), (; masses, gravity = g)
+    options = (; masses, gravity = g)
+    if springs
+        params = get(data, "params", Dict())
+        unit(c, key) = Float64(get(c, key) do
+            haskey(params, key) || error("a connection has no $key, and params has none either")
+            params[key]
+        end)
+        stiffness = [unit(c, "k") / saddle.rest for c in connections]
+        damping = [unit(c, "c") / saddle.rest for c in connections]
+        all(>(0), stiffness) || error("every spring needs a positive k")
+        all(>=(0), damping) || error("no spring can have a negative c")
+        options = (; options..., stiffness, damping)
+    end
+    return Mesh(start, free, ends), options
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
     file = isempty(ARGS) ? joinpath(@__DIR__, "data", "saddle_gridsize4.yaml") : ARGS[1]
     solver_name = length(ARGS) > 1 ? ARGS[2] : "fbdf"
-    length(ARGS) < 3 || ARGS[3] == "gravity" || error("the third argument can only be gravity")
-    gravity = length(ARGS) > 2
+    options = ARGS[3:end]
+    issubset(options, ("gravity", "springs")) || error("the options after the solver can be gravity and springs")
+    gravity, springs = "gravity" in options, "springs" in options
     # the grid size, from the file name, for bin/bench.py; the file name for other files
     m = match(r"gridsize(\d+)\.yaml$", basename(file))
     grid = m === nothing ? basename(file) : parse(Int, m[1])
-    run_saddle(saddle -> read_mesh(file, saddle; gravity), gravity ? "casadi_yaml_gravity" : "casadi_yaml",
-               grid, solver_name)
+    name = "casadi_yaml" * (gravity ? "_gravity" : "") * (springs ? "_springs" : "")
+    run_saddle(saddle -> read_mesh(file, saddle; gravity, springs), name, grid, solver_name)
 end
