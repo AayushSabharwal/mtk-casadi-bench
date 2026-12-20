@@ -2,19 +2,21 @@
 #
 #     julia --project=mtk mtk/chain_mtk_array.jl [masses] [block|klu|lhl] [kernel|slices]
 #
-# This is a hand-written Julia kernel and a hand-written sparse Jacobian inside an MTK wrapper:
+# This is a hand-written Julia kernel inside an MTK wrapper, with a sparse ForwardDiff Jacobian:
 # - kernel (the default): MTK gets two array equations, D(position) ~ velocity and
 #   D(velocity) ~ acceleration(position, velocity), where acceleration is a registered Julia
 #   function that walks the links once. MTK does not see inside it.
 # - slices: the force balance as symbolic broadcasts over shifted slices of the link forces, kept
 #   as array equations by complete (no scalarisation). Used as a reference in the tests.
-# In both forms the Jacobian is pull_jacobian below, assembled into a nearest-neighbour pattern
-# built from the chain topology; MTK generates no Jacobian. So these runs do not measure MTK's
-# symbolic Jacobian generation, as the mtk_* variants of mtk/chain_mtk.jl do.
+# In both forms the Jacobian is pull_jacobian below, the ForwardDiff Jacobian of one link's pull,
+# assembled into a nearest-neighbour pattern built from the chain topology; MTK generates no
+# Jacobian. So these runs do not measure MTK's symbolic Jacobian generation, as the mtk_*
+# variants of mtk/chain_mtk.jl do.
 # lhl needs fixed-pattern sparse DAE Newton assembly (OrdinaryDiffEqDifferentiation 3.14.1 or
 # later); it does not run with the version pinned in mtk/Manifest-v1.14.toml.default.
 
-using LinearAlgebra: I, dot, norm
+using LinearAlgebra: dot, norm
+using ForwardDiff
 using SparseArrays: sparse, nonzeros, rowvals, nzrange
 using StaticArrays: SVector
 using ModelingToolkit, OrdinaryDiffEqBDF, KLU
@@ -137,18 +139,14 @@ struct ChainJacobian
     slots::Array{Int, 5}
 end
 
-# Derivative of (k*(length-rest) + c*(velocity⋅unit))*unit/mass
-# with respect to the relative position and velocity of a single link.
-@inline function pull_jacobian(delta, velocity)
-    length, unit, tension = link_geometry(delta, velocity)
-    projection = (I - unit * unit') / length
-    dpos = (
-        unit * (STIFFNESS * unit + DAMPING * (projection * velocity))' +
-            tension * projection
-    ) / MASS
-    dvel = (DAMPING / MASS) * (unit * unit')
-    return hcat(dpos, dvel)
+# The pull of one link per unit mass, from its relative position and velocity (six inputs).
+@inline function link_pull(inputs)
+    _, unit, tension = link_geometry(inputs[SVector(1, 2, 3)], inputs[SVector(4, 5, 6)])
+    return (tension / MASS) * unit
 end
+
+# The 3×6 Jacobian of link_pull with respect to the relative position and velocity, by ForwardDiff.
+@inline pull_jacobian(delta, velocity) = ForwardDiff.jacobian(link_pull, vcat(delta, velocity))
 
 @inline function components(u, n, k, offset)
     return @inbounds SVector(u[k + offset], u[k + offset + n], u[k + offset + 2n])

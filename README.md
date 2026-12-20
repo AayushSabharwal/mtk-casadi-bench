@@ -34,7 +34,7 @@ sparse and banded.
 | `mtk_rodas5p_block`, `mtk_fbdf_block` | the MTK model with the same block LU in place of KLU |
 | `mtk_fbdf_fd` | the MTK model without a generated Jacobian (`jac = false`): FBDF computes it by sparse finite differences on MTK's sparsity pattern, with KLU (see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)) |
 | `mtk_fbdf_fd_block` | the same, with the block LU in place of KLU |
-| `array_kernel_dnordsieck_block`, `array_kernel_dnordsieck_klu` | a hand-written Julia kernel and sparse Jacobian inside an MTK wrapper, as a DAE with `DNordsieckBDF`, and block LU or KLU (see [Array kernel in an MTK wrapper](#array-kernel-in-an-mtk-wrapper)); not comparable with the `mtk_*` rows |
+| `array_kernel_dnordsieck_block`, `array_kernel_dnordsieck_klu` | a hand-written Julia kernel inside an MTK wrapper, its sparse Jacobian from ForwardDiff, as a DAE with `DNordsieckBDF`, and block LU or KLU (see [Array kernel in an MTK wrapper](#array-kernel-in-an-mtk-wrapper)); not comparable with the `mtk_*` rows |
 
 All runs use one core and one thread, and each run is a separate process.
 
@@ -57,8 +57,8 @@ writes the chain as a DAE and solves it with `DNordsieckBDF`:
 In the default `kernel` form MTK gets two array equations; the acceleration is a registered
 Julia function that walks the links once, and MTK does not see inside it. The `slices` form
 writes the force balance as symbolic broadcasts over shifted slices instead, kept as array
-equations by `complete`. In both forms the Jacobian is written by hand and assembled into a
-nearest-neighbour pattern built from the chain topology. MTK generates no Jacobian, so these
+equations by `complete`. In both forms each link's Jacobian comes from ForwardDiff and is
+added into a nearest-neighbour pattern built from the chain topology. MTK generates no Jacobian, so these
 runs do not measure what the `mtk_*` variants measure, and their compile time does not grow with
 N. `lhl` needs `OrdinaryDiffEqDifferentiation` 3.14.1 or later; it does not run with the version
 pinned in `mtk/Manifest-v1.14.toml.default`. The variants are not in the tables below yet.
