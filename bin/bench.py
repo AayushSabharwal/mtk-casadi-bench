@@ -29,6 +29,11 @@ column is the grid size, their tip columns the position of the probe node. Each
 run is pinned to one core, one thread. Rows are appended to output/results/results.csv as they finish,
 so an interrupted sweep keeps what it has.
 
+Also optional: array_kernel_dnordsieck_block and array_kernel_dnordsieck_klu
+(mtk/chain_mtk_array.jl): a hand-written Julia kernel and a hand-written sparse Jacobian inside an
+MTK wrapper, solved as a DAE with DNordsieckBDF and the block LU or KLU. MTK generates neither the
+equations' derivatives nor the Jacobian here, so these are not comparable with the mtk_* variants.
+
 Environment: N, GRID (grid sizes of the saddle variants, default "4 10 20 40"), ROUNDS, CORE
 (default 2), COMPILE_TIMEOUT (seconds, default 30: a run is stopped if it has not finished its
 build and first solve by then, counted from its start, so with Julia's start-up and package
@@ -205,6 +210,10 @@ def command(variant, n, timed):
         solver = variant.removeprefix("casadi_jl_")
         return pin + list(JULIA_CASADI) + [f"--project={ROOT / 'casadi_jl'}",
                       str(ROOT / "casadi_jl/chain_julia_casadi.jl"), str(n), solver]
+    if variant in ("array_kernel_dnordsieck_block", "array_kernel_dnordsieck_klu"):
+        backend = variant.removeprefix("array_kernel_dnordsieck_")
+        return pin + list(JULIA) + [f"--project={ROOT / 'mtk'}",
+                      str(ROOT / "mtk/chain_mtk_array.jl"), str(n), backend]
     solver = variant.removeprefix("mtk_")
     return pin + list(JULIA) + [f"--project={ROOT / 'mtk'}", str(ROOT / "mtk/chain_mtk.jl"), str(n),
                   solver]
@@ -254,7 +263,8 @@ def run(variant, n, rnd, timed, stopped):
             objcache.mkdir(parents=True, exist_ok=True)
         env["JULIA_OBJCACHE_PATH"] = str(objcache)
         cache = "warm" if any(f.is_file() for f in objcache.rglob("*")) else "cold"
-    if variant.startswith(("mtk", "casadi_jl")) or variant in JULIA_KERNEL_ODE + SADDLE:
+    if (variant.startswith(("mtk", "casadi_jl", "array_kernel_")) or
+            variant in JULIA_KERNEL_ODE + SADDLE):
         env["TOL"] = os.environ.get("TOL", "1e-6")
     row = dict.fromkeys(FIELDS, "")
     row.update(round=rnd, n=n, variant=variant, cache=cache, load1=os.getloadavg()[0])
