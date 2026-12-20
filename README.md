@@ -588,6 +588,7 @@ tolerance is 1e-6, as for the chain, and the block LU does not apply, so all var
 | kernel, Schur complement | the same, with KLU on the Schur complement of the positions (`saddle/schur_klu.jl`, see below) |
 | CasADi from Julia, KLU or Schur complement | `saddle/saddle_casadi.jl`: the spring kernel in CasADiNative.jl, mapped over the springs and compiled to C with its Jacobian, as `casadi_jl/chain_julia_casadi.jl`; Julia 1.13, in the `casadi_jl` project |
 | MTK | `saddle/saddle_mtk.jl`: `mtkcompile`, no generated Jacobian: sparse finite differences on MTK's pattern, as `mtk_fbdf_fd` |
+| CasADi from Julia, YAML mesh | `saddle/saddle_from_yaml.jl`: the same as `saddle/saddle_casadi.jl`, with the mesh read from `saddle/data/saddle_gridsize<g>.yaml` (copied from SymbolicAWEModels.jl; g = 3, 4 and 5 only) |
 
 MTK with the generated Jacobian is left out: at g = 10 it took 52 s for build and first solve
 (6.6 + 45.7 s), against 5.6 s without, for the same time per step.
@@ -742,7 +743,9 @@ The [saddle form](#saddle-form) is not in the default sweep. Its variants, `sadd
 `saddle_kernel_fbdf_schur`, `saddle_mtk_fbdf`, `saddle_kernel_rodas5p`,
 `saddle_kernel_rodas5p_schur`, `saddle_mtk_rodas5p` and `saddle_casadi_fbdf`,
 `saddle_casadi_fbdf_schur`, `saddle_casadi_rodas5p` and `saddle_casadi_rodas5p_schur` (on Julia
-1.13, as the `casadi_jl` variants), run when named in `VARIANTS`,
+1.13, as the `casadi_jl` variants), and `saddle_yaml_fbdf`, `saddle_yaml_fbdf_schur`,
+`saddle_yaml_rodas5p` and `saddle_yaml_rodas5p_schur` (the same with the mesh of a YAML file, for
+the grid sizes that have one, 3 to 5; the others are skipped), run when named in `VARIANTS`,
 for the grid sizes in `GRID` (default 4 10 20 40) instead of `N`; their `n` column in
 `results.csv` is the grid size, and `scripts/table.py` gives them tables of their own, not in the
 plot. In the sweep, or each on its own:

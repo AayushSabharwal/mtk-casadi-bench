@@ -43,5 +43,8 @@ end
 if abspath(PROGRAM_FILE) == @__FILE__
     file = isempty(ARGS) ? joinpath(@__DIR__, "data", "saddle_gridsize4.yaml") : ARGS[1]
     solver_name = length(ARGS) > 1 ? ARGS[2] : "fbdf"
-    run_saddle(saddle -> read_mesh(file, saddle), "casadi_yaml", basename(file), solver_name)
+    # the grid size, from the file name, for bin/bench.py; the file name for other files
+    m = match(r"gridsize(\d+)\.yaml$", basename(file))
+    grid = m === nothing ? basename(file) : parse(Int, m[1])
+    run_saddle(saddle -> read_mesh(file, saddle), "casadi_yaml", grid, solver_name)
 end

@@ -21,7 +21,10 @@ saddle_kernel_rodas5p_schur (the same with KLU on the Schur complement, saddle/s
 saddle_mtk_fbdf and saddle_mtk_rodas5p (MTK without a generated Jacobian, saddle/saddle_mtk.jl)
 and saddle_casadi_fbdf, saddle_casadi_rodas5p, saddle_casadi_fbdf_schur and
 saddle_casadi_rodas5p_schur (CasADi from Julia, saddle/saddle_casadi.jl, in the casadi_jl project
-on Julia 1.13), run for the grid sizes in GRID instead of N; their n
+on Julia 1.13), and saddle_yaml_fbdf, saddle_yaml_rodas5p, saddle_yaml_fbdf_schur and
+saddle_yaml_rodas5p_schur (the same, with the mesh read from saddle/data/saddle_gridsize<g>.yaml
+by saddle/saddle_from_yaml.jl; only g = 3, 4 and 5 exist, other grid sizes are skipped), run for
+the grid sizes in GRID instead of N; their n
 column is the grid size, their tip columns the position of the probe node. Each
 run is pinned to one core, one thread. Rows are appended to output/results/results.csv as they finish,
 so an interrupted sweep keeps what it has.
@@ -35,7 +38,7 @@ julia_kernel_<solver> and saddle variants only), VARIANTS (default the five abov
 separated), JULIA_OBJCACHE (set it to 0 to turn Julia 1.14's on-disk cache of compiled code off;
 by default it is on, cold in round 1 and warm after, as casadi's kernel cache), JULIA_CHANNEL
 (juliaup channel of the Julia variants, default 1.14+opt) and CASADI_JL_CHANNEL (that of the
-casadi_jl and saddle_casadi variants, default 1.13; CasADiNative.jl does not support 1.14 yet).
+casadi_jl, saddle_casadi and saddle_yaml variants, default 1.13; CasADiNative.jl does not support 1.14 yet).
 """
 
 import csv
@@ -144,7 +147,13 @@ JULIA_KERNEL_ODE = ("julia_kernel_rodas5p", "julia_kernel_fbdf", "julia_kernel_r
 SADDLE = ("saddle_kernel_fbdf", "saddle_kernel_rodas5p", "saddle_kernel_fbdf_schur",
           "saddle_kernel_rodas5p_schur", "saddle_mtk_fbdf", "saddle_mtk_rodas5p",
           "saddle_casadi_fbdf", "saddle_casadi_rodas5p", "saddle_casadi_fbdf_schur",
-          "saddle_casadi_rodas5p_schur")
+          "saddle_casadi_rodas5p_schur", "saddle_yaml_fbdf", "saddle_yaml_rodas5p",
+          "saddle_yaml_fbdf_schur", "saddle_yaml_rodas5p_schur")
+
+
+def saddle_yaml(g):
+    """The YAML file of the saddle_yaml variants for grid size g (only g = 3, 4 and 5 exist)."""
+    return ROOT / f"saddle/data/saddle_gridsize{g}.yaml"
 
 
 def is_mtk(variant):
@@ -155,7 +164,8 @@ def julia_of(variant):
     """The julia command of a variant, None for casadi."""
     if variant == "casadi":
         return None
-    return JULIA_CASADI if variant.startswith(("casadi_jl_", "saddle_casadi_")) else JULIA
+    return (JULIA_CASADI if variant.startswith(("casadi_jl_", "saddle_casadi_", "saddle_yaml_"))
+            else JULIA)
 
 
 @functools.cache
@@ -179,6 +189,10 @@ def command(variant, n, timed):
         solver = variant.removeprefix("julia_kernel_")
         return pin + list(JULIA) + [f"--project={ROOT / 'julia_kernel'}",
                       str(ROOT / "julia_kernel/chain_julia_kernel.jl"), str(n), solver]
+    if variant.startswith("saddle_yaml_"):
+        solver = variant.removeprefix("saddle_yaml_")
+        return pin + list(JULIA_CASADI) + [f"--project={ROOT / 'casadi_jl'}",
+                      str(ROOT / "saddle/saddle_from_yaml.jl"), str(saddle_yaml(n)), solver]
     if variant in SADDLE:
         model, solver = variant.removeprefix("saddle_").split("_", 1)
         project = ROOT / ("casadi_jl" if model == "casadi" else "saddle")
@@ -241,6 +255,11 @@ def run(variant, n, rnd, timed, stopped):
         env["TOL"] = os.environ.get("TOL", "1e-6")
     row = dict.fromkeys(FIELDS, "")
     row.update(round=rnd, n=n, variant=variant, cache=cache, load1=os.getloadavg()[0])
+    if variant.startswith("saddle_yaml_") and not saddle_yaml(n).exists():
+        row["status"] = f"skipped (no {saddle_yaml(n).name})"
+        if cold:
+            shutil.rmtree(cold, ignore_errors=True)
+        return row
     if variant in stopped:
         row["status"] = f"skipped (>{stopped[variant]} at a smaller N)"
         if cold:
