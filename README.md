@@ -774,10 +774,7 @@ With the default `SADDLE_REST=prestretch` (rest lengths 0.98 times the start len
 ```bash
 uv venv .venv   # or: python3 -m venv .venv
 uv pip install --python .venv/bin/python -e vendor/symawe-casadi matplotlib   # or: .venv/bin/pip install ...
-julia --project=mtk -e 'using Pkg; Pkg.instantiate()'
-julia --project=vendor/symawe-casadi/scripts/kernel_mwe -e 'using Pkg; Pkg.instantiate()'
-julia +1.13 --project=casadi_jl -e 'using Pkg; Pkg.instantiate()'   # CasADiNative.jl: Julia 1.10–1.13 only
-julia --project=julia_kernel -e 'using Pkg; Pkg.instantiate()'
+bin/install   # the Julia environments from the default manifests (casadi_jl on Julia 1.13, the rest on 1.14+opt)
 
 bin/bench --help               # options and settings
 ROUNDS=1 bin/bench --fresh     # the five variants of the plot and mtk_array (output/results/results.csv), with live progress

@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Install the Julia environments from the default manifests.
+#
+#   bin/install [--help] [folder ...]
+#
+# --help    show this text
+# folder    only these environments, e.g. bin/install mtk saddle (default: all of them)
+#
+# For each folder with a Manifest-vX.Y.toml.default, copy the default manifest of the Julia version
+# the folder runs on to Manifest-vX.Y.toml next to it (overwriting a manifest that is there), and
+# resolve and instantiate that environment with that Julia. As in bin/bench, casadi_jl (CasADi from
+# Julia, CasADiNative.jl needs Julia <= 1.13) runs on the juliaup channel CASADI_JL_CHANNEL
+# (default 1.13), all other folders on JULIA_CHANNEL (default 1.14+opt). The default manifests of
+# other Julia versions are left alone. The package registries are updated first.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+
+case "${1:-}" in
+    -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "usage: bin/install [--help] [folder ...]" >&2; exit 2 ;;
+esac
+
+if (( $# )); then
+    for dir in "$@"; do
+        [[ -d $dir ]] || { echo "bin/install: no folder $dir" >&2; exit 2; }
+    done
+    mapfile -t defaults < <(find "${@%/}" -name 'Manifest-v*.toml.default' -not -path '*/.venv/*' | sort)
+else
+    mapfile -t defaults < <(find . -name 'Manifest-v*.toml.default' \
+        -not -path './.venv/*' -not -path './output/*' -not -path '*/.git/*' | sed 's|^\./||' | sort)
+fi
+(( ${#defaults[@]} )) || { echo "bin/install: no Manifest-v*.toml.default found" >&2; exit 1; }
+
+# the default manifests may pin versions newer than the local copy of the registry
+echo "==> updating the package registries"
+julia "+${JULIA_CHANNEL:-1.14+opt}" --startup-file=no -e 'using Pkg; Pkg.Registry.update()'
+
+failed=()
+mapfile -t dirs < <(for default in "${defaults[@]}"; do dirname "$default"; done | sort -u)
+for dir in "${dirs[@]}"; do
+    if [[ $(basename "$dir") == casadi_jl ]]; then channel=${CASADI_JL_CHANNEL:-1.13}; else channel=${JULIA_CHANNEL:-1.14+opt}; fi
+    version=$(julia "+$channel" --startup-file=no -e 'print(VERSION.major, ".", VERSION.minor)')
+    default=$dir/Manifest-v$version.toml.default
+    if [[ ! -f $default ]]; then
+        echo "==> $dir: no Manifest-v$version.toml.default for channel $channel" >&2
+        failed+=("$dir (no default manifest for Julia $version)")
+        continue
+    fi
+
+    echo "==> $dir (Julia $version, channel $channel)"
+    cp "$default" "${default%.default}"
+    if ! julia "+$channel" --project="$dir" -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'; then
+        failed+=("$dir (Julia $version)")
+    fi
+done
+
+if (( ${#failed[@]} )); then
+    echo "bin/install: failed for:" >&2
+    printf '  %s\n' "${failed[@]}" >&2
+    exit 1
+fi
+echo "bin/install: environments installed: ${#dirs[@]}"
