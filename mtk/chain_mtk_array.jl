@@ -12,7 +12,7 @@
 # built from the chain topology; MTK generates no Jacobian. So these runs do not measure MTK's
 # symbolic Jacobian generation, as the mtk_* variants of mtk/chain_mtk.jl do.
 # lhl needs fixed-pattern sparse DAE Newton assembly (OrdinaryDiffEqDifferentiation 3.14.1 or
-# later); it does not run with the version pinned in mtk/Manifest.toml.
+# later); it does not run with the version pinned in mtk/Manifest-v1.14.toml.default.
 
 using LinearAlgebra: I, dot, norm
 using SparseArrays: sparse, nonzeros, rowvals, nzrange
