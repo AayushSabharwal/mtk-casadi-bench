@@ -569,6 +569,46 @@ benchmark.
   [Where MTK's compile time goes](#where-mtks-compile-time-goes)). That is why its compile cost
   grows to 212 s at N = 2560, while the other four compile a fixed amount of code.
 
+### Saddle form
+
+The chain is one-dimensional: each mass has two neighbours and the Jacobian is block tridiagonal.
+[saddle/](saddle/) is a closer match to a kite's structure: a 2D mesh, the saddle form of
+SymbolicAWEModels.jl ([examples/saddle_form.jl](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/blob/main/examples/saddle_form.jl)),
+generated for any grid size g by [saddle/mesh.jl](saddle/mesh.jl). It has g × g corner nodes on a
+10 m square and a centre node in each cell, joined to the four corners of its cell by springs. The
+boundary corners are fixed on the saddle z = 5 (u + v - 2uv), with u = x/10 and v = y/10, and the
+free nodes start flat at z = 2.5 m and relax for 5 s. The parameters are those of the
+original: 1 kg per node, springs of rest length 0.01 m with 2400 N/m and 100 Ns/m, 1 Ns/m of
+world-frame damping and no gravity. For g = 4 the mesh is that of `saddle_gridsize4.yaml`. The
+tolerance is 1e-6, as for the chain, and the block LU does not apply, so both variants use KLU:
+
+| variant | what it is |
+|---|---|
+| kernel | `saddle/saddle_kernel.jl`: a hand-written spring kernel, its Jacobian from ForwardDiff, as `julia_kernel/chain_julia_kernel.jl` |
+| MTK | `saddle/saddle_mtk.jl`: `mtkcompile`, no generated Jacobian: sparse finite differences on MTK's pattern, as `mtk_fbdf_fd` |
+
+MTK with the generated Jacobian is left out: at g = 10 it took 52 s for build and first solve
+(6.6 + 45.7 s), against 5.6 s without, for the same time per step.
+
+One run each with FBDF, on Julia 1.14.0-rc1, by hand (not with `bin/bench`, not pinned to a core,
+with the code cache on):
+
+| g | states | springs | kernel [µs/step] | MTK [µs/step] | kernel flight [s] | MTK flight [s] | kernel build + first solve [s] | MTK build + first solve [s] |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 78 | 36 | 4.7 | 3.8 | 0.032 | 0.025 | 2.9 | 3.1 |
+| 10 | 870 | 324 | 59.2 | 48.4 | 0.29 | 0.23 | 2.2 | 5.6 |
+| 20 | 4,110 | 1,444 | 430 | 379 | 1.91 | 1.70 | 3.0 | 26.6 |
+| 40 | 17,790 | 6,084 | 2,832 | 2,650 | 11.2 | 10.5 | 12.7 | 321 (57 + 263) |
+
+The two agree on the final positions to 1e-7 m or better and on the step counts to 2 % (3972 and 3971
+steps at g = 40). As for the chain, MTK without a generated Jacobian is a little faster per step
+than the kernel (6–19 % here), and its compile cost grows with the size of the model, to more than
+5 minutes at g = 40, while the kernel's does not. The time per step grows faster than the number
+of states: from g = 20 to 40 the states grow 4.3 times and the time per step 6.6 times for the
+kernel and 7.0 times for MTK. Presumably that is KLU's fill-in on a 2D mesh, where the chain's
+block LU stays linear in N. The kernel's code is the same for every g, so its later runs found it
+in the code cache; MTK's generated code differs with g.
+
 ### Caveats
 
 - **Three rounds for the main results, one for the rest.** The five variants of the plot ran in
@@ -651,6 +691,14 @@ Each variant can also be run on its own, for example
 without the [workaround](#linearsolve-workaround)). The MTK variants run with the default `julia`;
 set `JULIAUP_CHANNEL=1.13` to run them on Julia 1.13.
 
+The [saddle form](#saddle-form) is not in the sweep either:
+
+```bash
+julia --project=saddle -e 'using Pkg; Pkg.instantiate()'
+julia --project=saddle saddle/saddle_kernel.jl 20 fbdf   # grid size 20; or rodas5p
+julia --project=saddle saddle/saddle_mtk.jl 20 fbdf      # or rodas5p
+```
+
 The multithreaded variants are not in the sweep; the
 [measurements](#multithreading) were run by hand:
 
@@ -672,6 +720,7 @@ mtk/chain_mtk.jl                 the MTK chain (Project.toml and Manifest.toml p
 casadi_jl/chain_julia_casadi.jl  the chain with CasADi's native Julia bindings (Julia 1.13)
 julia_kernel/chain_julia_kernel.jl  the PR's Julia kernel with OrdinaryDiffEq's solvers
 julia_kernel_threaded/chain_julia_kernel_threaded.jl  the same, with a multithreaded right-hand side and block LU
+saddle/                          a 2D example: the saddle form of SymbolicAWEModels.jl (see Saddle form)
 common/block_factors.jl          the block LU: the factorization and the solves
 common/block_lu.jl               the block LU as a LinearSolve algorithm, used by the three scripts
 common/parallel_block_lu.jl      the multithreaded (partitioned) block LU, for LinearSolve; needs Polyester
