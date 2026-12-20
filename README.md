@@ -605,6 +605,15 @@ and first solve are with its code already in the cache (about 2.9 s at g = 4 wit
 | 20 | 4,110 | 1,444 | 378 | 271 | 365 | 274 | 379 |
 | 40 | 17,790 | 6,084 | 2,395 | 1,526 | 2,707 | 1,737 | 2,650 |
 
+**Flight time** [s] (steps × time per step, for one 5 s flight):
+
+| g | states | kernel, KLU | kernel, Schur | CasADi from Julia, KLU | CasADi from Julia, Schur | MTK |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 78 | 0.026 | 0.021 | 0.029 | 0.024 | 0.025 |
+| 10 | 870 | 0.231 | 0.185 | 0.250 | 0.198 | 0.228 |
+| 20 | 4,110 | 1.68 | 1.21 | 1.63 | 1.22 | 1.70 |
+| 40 | 17,790 | 9.51 | 6.07 | 10.8 | 6.90 | 10.5 |
+
 **Build + first solve** [s] (KLU / Schur complement):
 
 | g | kernel | CasADi from Julia | MTK |
