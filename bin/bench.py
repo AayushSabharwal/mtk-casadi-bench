@@ -30,8 +30,8 @@ run is pinned to one core, one thread. Rows are appended to output/results/resul
 so an interrupted sweep keeps what it has.
 
 Also optional: array_kernel_dnordsieck_block and array_kernel_dnordsieck_klu
-(mtk/chain_mtk_array.jl): a hand-written Julia kernel and a hand-written sparse Jacobian inside an
-MTK wrapper, solved as a DAE with DNordsieckBDF and the block LU or KLU. MTK generates neither the
+(mtk/chain_mtk_array.jl): a hand-written Julia kernel inside an MTK wrapper, its sparse Jacobian
+from ForwardDiff, solved as a DAE with DNordsieckBDF and the block LU or KLU. MTK generates neither the
 equations' derivatives nor the Jacobian here, so these are not comparable with the mtk_* variants.
 
 Environment: N, GRID (grid sizes of the saddle variants, default "4 10 20 40"), ROUNDS, CORE

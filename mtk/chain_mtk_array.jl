@@ -1,17 +1,15 @@
 # The chain of mtk/chain_mtk.jl as a DAE, solved with DNordsieckBDF and the block LU or KLU.
 #
-#     julia --project=mtk mtk/chain_mtk_array.jl [masses] [block|klu] [kernel|slices]
+#     julia --project=mtk mtk/chain_mtk_array.jl [masses] [block|klu]
 #
-# This is a hand-written Julia kernel inside an MTK wrapper, with a sparse ForwardDiff Jacobian:
-# - kernel (the default): MTK gets two array equations, D(position) ~ velocity and
-#   D(velocity) ~ acceleration(position, velocity), where acceleration is a registered Julia
-#   function that walks the links once. MTK does not see inside it.
-# - slices: the force balance as symbolic broadcasts over shifted slices of the link forces, kept
-#   as array equations by complete (no scalarisation). Used as a reference in the tests.
-# In both forms the Jacobian is pull_jacobian below, the ForwardDiff Jacobian of one link's pull,
-# assembled into a nearest-neighbour pattern built from the chain topology; MTK generates no
-# Jacobian. So these runs do not measure MTK's symbolic Jacobian generation, as the mtk_*
-# variants of mtk/chain_mtk.jl do.
+# This is a hand-written Julia kernel inside an MTK wrapper, with a sparse ForwardDiff Jacobian.
+# MTK gets two array equations, D(position) ~ velocity and D(velocity) ~ acceleration(position,
+# velocity), where acceleration is a registered Julia function that walks the links once. MTK
+# does not see inside it. The Jacobian is pull_jacobian below, the ForwardDiff Jacobian of one
+# link's pull, assembled into a nearest-neighbour pattern built from the chain topology; MTK
+# generates no Jacobian. So these runs do not measure MTK's symbolic Jacobian generation, as the
+# mtk_* variants of mtk/chain_mtk.jl do. The tests (mtk/test_chain_mtk_array.jl) check the kernel
+# against the same equations written as symbolic broadcasts.
 
 using LinearAlgebra: dot, norm
 using ForwardDiff
@@ -25,38 +23,6 @@ include(joinpath(@__DIR__, "..", "common", "block_lu.jl"))
 const REST, STIFFNESS, DAMPING, MASS = 1.0, 1.0e4, 50.0, 0.1
 const GRAVITY = -9.81
 const FLIGHT = (0.0, 5.0)
-
-function chain_array_system(n)
-    n >= 1 || throw(ArgumentError("the chain must have at least one mass"))
-    @variables x(t)[1:n] y(t)[1:n] z(t)[1:n] vx(t)[1:n] vy(t)[1:n] vz(t)[1:n]
-    r = (x, y, z)
-    v = (vx, vy, vz)
-    a = (0.0, 0.0, GRAVITY)
-    len = sqrt(sum(q[1]^2 for q in r))
-    rate = sum(q[1] * w[1] for (q, w) in zip(r, v)) / len
-    anchor = map(q -> (STIFFNESS * (len - REST) + DAMPING * rate) * q[1] / (len * MASS), r)
-    eqs = Equation[D(q) ~ w for (q, w) in zip(r, v)]
-    if n == 1
-        append!(eqs, (D(w[1]) ~ g - p for (w, g, p) in zip(v, a, anchor)))
-    else
-        dx = map(q -> q[2:n] .- q[1:(n - 1)], r)
-        dv = map(w -> w[2:n] .- w[1:(n - 1)], v)
-        lengths = sqrt.(dx[1] .^ 2 .+ dx[2] .^ 2 .+ dx[3] .^ 2)
-        rates = (dv[1] .* dx[1] .+ dv[2] .* dx[2] .+ dv[3] .* dx[3]) ./ lengths
-        forces = (STIFFNESS .* (lengths .- REST) .+ DAMPING .* rates) ./ (MASS .* lengths)
-        pull = map(q -> forces .* q, dx)
-        for (w, g, p, link) in zip(v, a, anchor, pull)
-            push!(eqs, D(w[1]) ~ g - p + link[1])
-            if n > 2
-                push!(eqs, D(w[2:(n - 1)]) ~ g .- link[1:(n - 2)] .+ link[2:(n - 1)])
-            end
-            push!(eqs, D(w[n]) ~ g - link[n - 1])
-        end
-    end
-    # Residual rows and unknowns use the same order, so dF/d(du) = -I.
-    @named chain = System(eqs, t, collect(Iterators.flatten((r..., v...))), [])
-    return complete(chain)
-end
 
 function link_geometry(delta, velocity)
     length = norm(delta)
@@ -188,8 +154,9 @@ function derivative_jacobian!(J, diagonal)
     return nothing
 end
 
-function chain_array_problem(n; kernel = true)
-    sys = kernel ? chain_kernel_system(n) : chain_array_system(n)
+# `system` builds the System for n masses; the tests pass their symbolic reference here.
+function chain_array_problem(n; system = chain_kernel_system)
+    sys = system(n)
     nodes = [k + (field - 1) * n for field in 1:6, k in 1:n]
     proto, jac = chain_pattern(nodes)
     residual = DAEFunction{true}(sys)
@@ -207,8 +174,8 @@ function fly(prob, alg; tol = 1.0e-6, kwargs...)
     return solve(prob, alg; abstol = tol, reltol = tol, dt = 1.0e-4, save_everystep = false, kwargs...)
 end
 
-function benchmark(n, backend, kernel; tol = 1.0e-6, repeats = 20)
-    build = @timed chain_array_problem(n; kernel)
+function benchmark(n, backend; tol = 1.0e-6, repeats = 20)
+    build = @timed chain_array_problem(n)
     prob, nodes = build.value
     linsolve = backend == "block" ? BlockLU(nodes) :
         backend == "klu" ? KLUFactorization() : error("linear solver must be block or klu")
@@ -230,7 +197,7 @@ function benchmark(n, backend, kernel; tol = 1.0e-6, repeats = 20)
     println(round(1.0e6 * flight / steps; digits = 3), " us per step")
     return println(
         (;
-            n, backend, kernel, eqs = length(equations(prob.f.sys)), build = build.time,
+            n, backend, eqs = length(equations(prob.f.sys)), build = build.time,
             build_compile = build.compile_time, first = first.time, first_compile = first.compile_time,
             flight, steps = sol.stats.naccept, rejects = sol.stats.nreject, jac = sol.stats.njacs,
             linear_solves = sol.stats.nsolve, residual_us, residual_bytes, tip,
@@ -241,8 +208,6 @@ end
 if abspath(PROGRAM_FILE) == @__FILE__
     n = isempty(ARGS) ? 20 : parse(Int, ARGS[1])
     backend = length(ARGS) < 2 ? "block" : ARGS[2]
-    form = length(ARGS) < 3 ? "kernel" : ARGS[3]
-    form in ("kernel", "slices") || error("array form must be kernel or slices")
     tol = parse(Float64, get(ENV, "TOL", "1e-6"))
-    benchmark(n, backend, form == "kernel"; tol)
+    benchmark(n, backend; tol)
 end

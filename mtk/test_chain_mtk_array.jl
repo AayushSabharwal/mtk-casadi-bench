@@ -1,11 +1,45 @@
 using Test, FiniteDiff, Random
 include("chain_mtk_array.jl")
 
+# The reference: the same equations as symbolic broadcasts over shifted slices of the link forces,
+# kept as array equations by complete (no scalarisation).
+function chain_slices_system(n)
+    n >= 1 || throw(ArgumentError("the chain must have at least one mass"))
+    @variables x(t)[1:n] y(t)[1:n] z(t)[1:n] vx(t)[1:n] vy(t)[1:n] vz(t)[1:n]
+    r = (x, y, z)
+    v = (vx, vy, vz)
+    a = (0.0, 0.0, GRAVITY)
+    len = sqrt(sum(q[1]^2 for q in r))
+    rate = sum(q[1] * w[1] for (q, w) in zip(r, v)) / len
+    anchor = map(q -> (STIFFNESS * (len - REST) + DAMPING * rate) * q[1] / (len * MASS), r)
+    eqs = Equation[D(q) ~ w for (q, w) in zip(r, v)]
+    if n == 1
+        append!(eqs, (D(w[1]) ~ g - p for (w, g, p) in zip(v, a, anchor)))
+    else
+        dx = map(q -> q[2:n] .- q[1:(n - 1)], r)
+        dv = map(w -> w[2:n] .- w[1:(n - 1)], v)
+        lengths = sqrt.(dx[1] .^ 2 .+ dx[2] .^ 2 .+ dx[3] .^ 2)
+        rates = (dv[1] .* dx[1] .+ dv[2] .* dx[2] .+ dv[3] .* dx[3]) ./ lengths
+        forces = (STIFFNESS .* (lengths .- REST) .+ DAMPING .* rates) ./ (MASS .* lengths)
+        pull = map(q -> forces .* q, dx)
+        for (w, g, p, link) in zip(v, a, anchor, pull)
+            push!(eqs, D(w[1]) ~ g - p + link[1])
+            if n > 2
+                push!(eqs, D(w[2:(n - 1)]) ~ g .- link[1:(n - 2)] .+ link[2:(n - 1)])
+            end
+            push!(eqs, D(w[n]) ~ g - link[n - 1])
+        end
+    end
+    # Residual rows and unknowns use the same order, so dF/d(du) = -I.
+    @named chain = System(eqs, t, collect(Iterators.flatten((r..., v...))), [])
+    return complete(chain)
+end
+
 @testset "Array chain residual and Newton matrix" begin
     rng = MersenneTwister(29)
     for n in (1, 2, 4, 20)
         prob, _ = chain_array_problem(n)
-        slices, _ = chain_array_problem(n; kernel = false)
+        slices, _ = chain_array_problem(n; system = chain_slices_system)
         u = prob.u0 + rand(rng, 6n) / 5
         du = prob.du0 + rand(rng, 6n)
         F, Fslices = zeros(6n), zeros(6n)
@@ -31,7 +65,7 @@ include("chain_mtk_array.jl")
 end
 
 @testset "Block LU handles changing Newton matrix sparsity" begin
-    prob, nodes = chain_array_problem(4; kernel = true)
+    prob, nodes = chain_array_problem(4)
     W = copy(prob.f.jac_prototype)
     prob.f.jac(W, prob.du0, prob.u0, prob.p, 1.0e4, 0.0)
     rhs = collect(1.0:length(prob.u0))
