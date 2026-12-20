@@ -54,8 +54,8 @@ ALL_VARIANTS = [
     ("mtk_fbdf_block", "MTK, FBDF, block LU", None, None),
     ("mtk_fbdf_fd", "MTK, FBDF, finite-difference Jacobian", None, None),
     ("mtk_fbdf_fd_block", "MTK, FBDF, finite-difference Jacobian, block LU", "#8e5bd8", "D"),
-    ("array_kernel_dnordsieck_block", "Array kernel in MTK wrapper, DNordsieckBDF, block LU", None, None),
-    ("array_kernel_dnordsieck_klu", "Array kernel in MTK wrapper, DNordsieckBDF, KLU", None, None),
+    ("mtk_array", "Array kernel in MTK wrapper, DNordsieckBDF, block LU", None, None),
+    ("mtk_array_klu", "Array kernel in MTK wrapper, DNordsieckBDF, KLU", None, None),
 ]
 VARIANTS = ALL_VARIANTS
 # the saddle form, by grid size g: tables only
@@ -83,8 +83,8 @@ SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "julia_kernel_block
          "casadi_jl_fbdf_block": "CasADi-Julia FBDF block",
          "mtk_rodas5p_block": "MTK Rodas5P block", "mtk_fbdf_block": "MTK FBDF block",
          "mtk_fbdf_fd": "MTK FBDF fd", "mtk_fbdf_fd_block": "MTK FBDF fd block",
-         "array_kernel_dnordsieck_block": "Array kernel DNordsieckBDF block",
-         "array_kernel_dnordsieck_klu": "Array kernel DNordsieckBDF KLU"}
+         "mtk_array": "Array kernel DNordsieckBDF block",
+         "mtk_array_klu": "Array kernel DNordsieckBDF KLU"}
 LABEL_GAP = 10  # least vertical distance between the direct labels at the lines' ends [points]
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 

@@ -29,16 +29,15 @@ column is the grid size, their tip columns the position of the probe node. Each
 run is pinned to one core, one thread. Rows are appended to output/results/results.csv as they finish,
 so an interrupted sweep keeps what it has.
 
-Also optional: array_kernel_dnordsieck_block and array_kernel_dnordsieck_klu
+Also optional: mtk_array (block LU) and mtk_array_klu
 (mtk/chain_mtk_array.jl): a hand-written Julia kernel inside an MTK wrapper, its sparse Jacobian
 from ForwardDiff, solved as a DAE with DNordsieckBDF and the block LU or KLU. MTK generates neither the
-equations' derivatives nor the Jacobian here, so these are not comparable with the mtk_* variants.
+equations' derivatives nor the Jacobian here, so these are not comparable with the other mtk_* variants.
 
 Environment: N, GRID (grid sizes of the saddle variants, default "4 10 20 40"), ROUNDS, CORE
 (default 2), COMPILE_TIMEOUT (seconds, default 30: a run is stopped if it has not finished its
 build and first solve by then, counted from its start, so with Julia's start-up and package
-loading), MTK_TIMEOUT (seconds, default 1800, for the whole run of an MTK variant, also the
-saddle_mtk ones), TIMEOUT (default 3600, for the other variants), TOL (default 1e-6, passed to the MTK, casadi_jl,
+loading), TIMEOUT (seconds, default 3600, for the whole run), TOL (default 1e-6, passed to the MTK, casadi_jl,
 julia_kernel_<solver> and saddle variants only), VARIANTS (default the five above, space
 separated), JULIA_OBJCACHE (set it to 0 to turn Julia 1.14's on-disk cache of compiled code off;
 by default it is on, cold in round 1 and warm after, as casadi's kernel cache), JULIA_CHANNEL
@@ -71,7 +70,6 @@ NS = [int(v) for v in os.environ.get("N", "5 20 80 320 1280").split()]
 GRID = [int(v) for v in os.environ.get("GRID", "4 10 20 40").split()]
 ROUNDS = int(os.environ.get("ROUNDS", "3"))
 CORE = os.environ.get("CORE", "2")
-MTK_TIMEOUT = float(os.environ.get("MTK_TIMEOUT", "1800"))
 TIMEOUT = float(os.environ.get("TIMEOUT", "3600"))
 COMPILE_TIMEOUT = float(os.environ.get("COMPILE_TIMEOUT", "30"))
 VARIANTS = os.environ.get("VARIANTS", "casadi julia_kernel_block julia_kernel_fbdf_block "
@@ -164,10 +162,6 @@ def saddle_yaml(g):
     return ROOT / f"saddle/data/saddle_gridsize{g}.yaml"
 
 
-def is_mtk(variant):
-    return variant.startswith(("mtk", "saddle_mtk"))
-
-
 def julia_of(variant):
     """The julia command of a variant, None for casadi."""
     if variant == "casadi":
@@ -210,8 +204,8 @@ def command(variant, n, timed):
         solver = variant.removeprefix("casadi_jl_")
         return pin + list(JULIA_CASADI) + [f"--project={ROOT / 'casadi_jl'}",
                       str(ROOT / "casadi_jl/chain_julia_casadi.jl"), str(n), solver]
-    if variant in ("array_kernel_dnordsieck_block", "array_kernel_dnordsieck_klu"):
-        backend = variant.removeprefix("array_kernel_dnordsieck_")
+    if variant in ("mtk_array", "mtk_array_klu"):
+        backend = "block" if variant == "mtk_array" else "klu"
         return pin + list(JULIA) + [f"--project={ROOT / 'mtk'}",
                       str(ROOT / "mtk/chain_mtk_array.jl"), str(n), backend]
     solver = variant.removeprefix("mtk_")
@@ -263,7 +257,7 @@ def run(variant, n, rnd, timed, stopped):
             objcache.mkdir(parents=True, exist_ok=True)
         env["JULIA_OBJCACHE_PATH"] = str(objcache)
         cache = "warm" if any(f.is_file() for f in objcache.rglob("*")) else "cold"
-    if (variant.startswith(("mtk", "casadi_jl", "array_kernel_")) or
+    if (variant.startswith(("mtk", "casadi_jl")) or
             variant in JULIA_KERNEL_ODE + SADDLE):
         env["TOL"] = os.environ.get("TOL", "1e-6")
     row = dict.fromkeys(FIELDS, "")
@@ -278,9 +272,8 @@ def run(variant, n, rnd, timed, stopped):
         if cold:
             shutil.rmtree(cold, ignore_errors=True)
         return row
-    limit = MTK_TIMEOUT if is_mtk(variant) else TIMEOUT
     try:
-        status, wall, stdout, stderr, returncode = watch(command(variant, n, timed), env, limit)
+        status, wall, stdout, stderr, returncode = watch(command(variant, n, timed), env, TIMEOUT)
         row["wall_s"] = wall
         if status == "timeout":
             row["status"] = "timeout"

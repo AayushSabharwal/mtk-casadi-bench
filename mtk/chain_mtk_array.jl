@@ -191,7 +191,7 @@ function benchmark(n, backend; tol = 1.0e-6, repeats = 20)
     residual_bytes = @allocated f(residual, prob.du0, prob.u0, prob.p, 0.0)
     residual_us = 1.0e6 * minimum(@elapsed(f(residual, prob.du0, prob.u0, prob.p, 0.0)) for _ in 1:20)
     steps, rejected = sol.stats.naccept, sol.stats.nreject
-    println("$n masses (array_kernel_dnordsieck_$backend): $steps steps, $rejected rejected")
+    println("$n masses ($(backend == "block" ? "mtk_array" : "mtk_array_$backend")): $steps steps, $rejected rejected")
     println("tip at t = 5 s: ", tip)
     println("build ", round(build.time; digits = 6), " s, first solve ", round(first.time; digits = 6), " s")
     println(round(1.0e6 * flight / steps; digits = 3), " us per step")

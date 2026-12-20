@@ -34,7 +34,7 @@ sparse and banded.
 | `mtk_rodas5p_block`, `mtk_fbdf_block` | the MTK model with the same block LU in place of KLU |
 | `mtk_fbdf_fd` | the MTK model without a generated Jacobian (`jac = false`): FBDF computes it by sparse finite differences on MTK's sparsity pattern, with KLU (see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)) |
 | `mtk_fbdf_fd_block` | the same, with the block LU in place of KLU |
-| `array_kernel_dnordsieck_block`, `array_kernel_dnordsieck_klu` | a hand-written Julia kernel inside an MTK wrapper, its sparse Jacobian from ForwardDiff, as a DAE with `DNordsieckBDF`, and block LU or KLU (see [Array kernel in an MTK wrapper](#array-kernel-in-an-mtk-wrapper)); not comparable with the `mtk_*` rows |
+| `mtk_array`, `mtk_array_klu` | a hand-written Julia kernel inside an MTK wrapper, its sparse Jacobian from ForwardDiff, as a DAE with `DNordsieckBDF`, and block LU or KLU (see [Array kernel in an MTK wrapper](#array-kernel-in-an-mtk-wrapper)); not comparable with the other `mtk_*` rows |
 
 All runs use one core and one thread, and each run is a separate process.
 
@@ -59,7 +59,7 @@ links once, and MTK does not see inside it. Each link's Jacobian comes from Forw
 added into a nearest-neighbour pattern built from the chain topology. The tests in
 `mtk/test_chain_mtk_array.jl` check the kernel against the same force balance written as
 symbolic broadcasts over shifted slices, kept as array equations by `complete`. MTK generates no
-Jacobian, so these runs do not measure what the `mtk_*` variants measure, and their compile time
+Jacobian, so these runs do not measure what the other `mtk_*` variants measure, and their compile time
 does not grow with N. The variants are not in the tables below yet.
 
 ## Results
@@ -787,8 +787,8 @@ ROUNDS=1 N="5 20 80 320 640 1280" VARIANTS="mtk_fbdf_fd" bin/bench   # MTK witho
 
 A C compiler is needed for CasADi. The sweep writes one row per run to `output/results/results.csv` as it
 goes. A run is stopped if it has not finished its build and first solve 30 s after it started
-(`COMPILE_TIMEOUT`, counted with Julia's start-up and package loading); each MTK run is capped at
-30 minutes in all (`MTK_TIMEOUT`), the others at an hour (`TIMEOUT`); a variant that hits a cap is
+(`COMPILE_TIMEOUT`, counted with Julia's start-up and package loading); each run is capped at
+an hour in all (`TIMEOUT`); a variant that hits a cap is
 skipped at the larger N. With the 30 s cap, MTK at N = 1280 (46.7 s for build and first solve
 in the sweep above) stops; set `COMPILE_TIMEOUT=1800` to run it as before. The progress shows two lines per run, one when it starts and one with its
 result, each with the run count and the elapsed time:

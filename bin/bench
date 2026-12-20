@@ -10,8 +10,8 @@
 #   ROUNDS=1 bin/bench --fresh
 #   N="5 20" ROUNDS=2 CORE=3 bin/bench
 #   VARIANTS="saddle_kernel_fbdf saddle_mtk_fbdf" GRID="4 10 20" bin/bench   # the saddle form
-#   VARIANTS="array_kernel_dnordsieck_block julia_kernel_fbdf_block" N="20 80 320" bin/bench   # array kernel, DNordsieckBDF
-# See bin/bench.py for the full list (N, GRID, ROUNDS, CORE, COMPILE_TIMEOUT, MTK_TIMEOUT, TIMEOUT, TOL, VARIANTS,
+#   VARIANTS="mtk_array julia_kernel_fbdf_block" N="20 80 320" bin/bench   # array kernel, DNordsieckBDF
+# See bin/bench.py for the full list (N, GRID, ROUNDS, CORE, COMPILE_TIMEOUT, TIMEOUT, TOL, VARIANTS,
 # JULIA_OBJCACHE, JULIA_CHANNEL, CASADI_JL_CHANNEL).
 set -euo pipefail
 
