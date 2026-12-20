@@ -50,8 +50,15 @@ compiles slightly faster (1.7–3.1 against 2.3–3.1 s) and MTK with the genera
 The [array DAE measurements](docs/array-dnordsieck.csv) use Julia 1.13.5. Run the array DAE directly with
 `julia +1.13.5 --project=mtk mtk/chain_mtk_array.jl 320`. The optional arguments select `block`,
 `klu`, or `lhl`, then `kernel` or `slices`. The `lhl` experiment requires fixed-pattern sparse
-DAE Newton assembly in OrdinaryDiffEq. The default array kernel walks the links once. The slices
-variant uses symbolic slice and broadcast equations. Both supply the sparse Jacobian directly.
+DAE Newton assembly in OrdinaryDiffEq 3.14.1 or later.
+
+Both forms use `complete` to retain the array equations and supply the sparse Jacobian directly.
+`kernel`, used for the published timings, passes two array equations to MTK. The acceleration is
+a registered array-valued Julia function that walks the links once. `slices` expresses the
+interior force balance as a symbolic broadcast over two shifted link-force slices and writes the
+endpoint equations separately. From 20 to 2,560 masses, the generated residual stayed at 175
+expression nodes for `kernel` and 1,625 for `slices`. At 320 masses, a repeat on the same M2 Max
+took 102 ms and 130 ms per warm flight, respectively, with 1,626 accepted steps in both runs.
 
 ## Results
 
