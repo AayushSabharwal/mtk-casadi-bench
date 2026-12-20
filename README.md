@@ -582,18 +582,17 @@ julia +1.13 --project=casadi_jl -e 'using Pkg; Pkg.instantiate()'   # CasADiNati
 julia --project=julia_kernel -e 'using Pkg; Pkg.instantiate()'
 
 bin/bench --help               # options and settings
-ROUNDS=1 bin/bench --fresh     # the sweep (output/results/results.csv), with live progress
-ROUNDS=1 VARIANTS="casadi_jl_rodas5p casadi_jl_fbdf casadi_jl_rodas5p_block casadi_jl_fbdf_block" bin/bench   # add the casadi_jl variants
-ROUNDS=1 N="5 20 80 320" VARIANTS="mtk_rodas5p_block mtk_fbdf_block" bin/bench   # and the MTK block-LU ones
-ROUNDS=1 N="5 20 80 320 1280" VARIANTS="julia_kernel_block" bin/bench   # the Julia kernel with the block LU, no bounds checks
-ROUNDS=1 N="5 20 80 320 640 1280" VARIANTS="mtk_fbdf_fd mtk_fbdf_fd_block" bin/bench   # MTK without a generated Jacobian
-ROUNDS=1 N="5 20 80 320 640 1280 2560" VARIANTS="julia_kernel_fbdf_block" bin/bench   # the Julia kernel with FBDF
+ROUNDS=1 bin/bench --fresh     # the five variants of the plot (output/results/results.csv), with live progress
+ROUNDS=1 VARIANTS="julia_kernel mtk_rodas5p mtk_fbdf" bin/bench   # add the KLU ones with a generated Jacobian
+ROUNDS=1 VARIANTS="casadi_jl_rodas5p casadi_jl_fbdf casadi_jl_rodas5p_block" bin/bench   # the other casadi_jl variants
+ROUNDS=1 N="5 20 80 320" VARIANTS="mtk_rodas5p_block mtk_fbdf_block" bin/bench   # the MTK block-LU ones
+ROUNDS=1 N="5 20 80 320 640 1280" VARIANTS="mtk_fbdf_fd" bin/bench   # MTK without a generated Jacobian, KLU
 .venv/bin/python scripts/table.py   # output/results/table.md and output/results/plot.png
 ```
 
 A C compiler is needed for CasADi. The sweep writes one row per run to `output/results/results.csv` as it
-goes, and takes a long time at the largest N because of the 30 minute cap on each MTK run
-(`MTK_TIMEOUT`). The progress shows two lines per run, one when it starts and one with its
+goes. Each MTK run is capped at 30 minutes (`MTK_TIMEOUT`), the others at an hour (`TIMEOUT`); a
+variant that hits its cap is skipped at the larger N. The progress shows two lines per run, one when it starts and one with its
 result, each with the run count and the elapsed time:
 
 ```
@@ -601,8 +600,11 @@ result, each with the run count and the elapsed time:
 [1/2 0:00:07] round 1 N=5     casadi_jl_rodas5p ok           6.4 us/step  build    1.54 s  first    2.58 s  load 0.2
 ```
 
-The `casadi_jl_*` variants are not in the default sweep, because they need Julia 1.13. Without
-`--fresh`, their rows are appended to the existing `output/results/results.csv`. `scripts/table.py`
+The default sweep runs the five variants of the plot: `casadi`, `julia_kernel_block`,
+`julia_kernel_fbdf_block`, `casadi_jl_fbdf_block` and `mtk_fbdf_fd_block`. The Julia variants run on
+`julia +1.14+opt`, except the `casadi_jl_*` ones, which need Julia 1.13 and run on `julia +1.13`
+(`JULIA_CHANNEL` and `CASADI_JL_CHANNEL` change them). Without
+`--fresh`, the rows of later sweeps are appended to the existing `output/results/results.csv`. `scripts/table.py`
 shows every variant that is in the CSV, so it then gives all fifteen side by side. The plot shows
 five of them (set in `ALL_VARIANTS` in `scripts/table.py`); the others are in the tables only.
 

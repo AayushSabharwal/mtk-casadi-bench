@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
-"""Benchmark driver: the same chain in four variants, interleaved, one subprocess per run.
+"""Benchmark driver: the same chain in several variants, interleaved, one subprocess per run.
 
     .venv/bin/python bin/bench.py            # N = 5 20 80 320 1280, 3 rounds
     N="5 20" ROUNDS=1 .venv/bin/python bin/bench.py
 
-Variants: casadi (vendored chain.py), julia_kernel (vendored chain.jl), mtk_rodas5p and mtk_fbdf
-(mtk/chain_mtk.jl). Only when named in VARIANTS: mtk_rodas5p_block and mtk_fbdf_block (the MTK
-model with a block LU in place of KLU), mtk_fbdf_fd (no generated Jacobian: sparse finite
-differences), mtk_fbdf_fd_block (both), julia_kernel_block (the Julia kernel with the block LU in
-place of KLU), julia_kernel_rodas5p, julia_kernel_fbdf, julia_kernel_rodas5p_block and
-julia_kernel_fbdf_block (the Julia kernel with OrdinaryDiffEq's solvers,
-julia_kernel/chain_julia_kernel.jl), and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU),
-casadi_jl_rodas5p_block and casadi_jl_fbdf_block (with the block LU)
-(casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run with `julia +1.13`). Each
+Default variants (those of the plot): casadi (vendored chain.py), julia_kernel_block (vendored
+chain.jl with the block LU in place of KLU), julia_kernel_fbdf_block (the Julia kernel with FBDF and
+the block LU, julia_kernel/chain_julia_kernel.jl), casadi_jl_fbdf_block (CasADi from Julia, FBDF,
+block LU) and mtk_fbdf_fd_block (MTK, FBDF, no generated Jacobian, block LU, mtk/chain_mtk.jl).
+
+Others, when named in VARIANTS: julia_kernel (with KLU), mtk_rodas5p and mtk_fbdf (generated
+Jacobian, KLU), mtk_rodas5p_block and mtk_fbdf_block (generated Jacobian, block LU), mtk_fbdf_fd
+(sparse finite differences, KLU), julia_kernel_rodas5p, julia_kernel_fbdf and
+julia_kernel_rodas5p_block, and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU) and
+casadi_jl_rodas5p_block
+(casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run on Julia 1.13). Each
 run is pinned to one core, one thread. Rows are appended to output/results/results.csv as they finish,
 so an interrupted sweep keeps what it has.
 
 Environment: N, ROUNDS, CORE (default 2), MTK_TIMEOUT (seconds, default 1800), TIMEOUT (default
 3600, for the other variants), TOL (default 1e-6, passed to the MTK, casadi_jl and julia_kernel_<solver> variants
-only), VARIANTS (default the first four, space separated), JULIA_OBJCACHE (default 0: Julia
-1.14's on-disk cache of compiled code off, so every run compiles from scratch).
+only), VARIANTS (default the five above, space separated), JULIA_OBJCACHE (default 0: Julia
+1.14's on-disk cache of compiled code off, so every run compiles from scratch), JULIA_CHANNEL
+(juliaup channel of the Julia variants, default 1.14+opt) and CASADI_JL_CHANNEL (that of the
+casadi_jl variants, default 1.13; CasADiNative.jl does not support 1.14 yet).
 """
 
 import csv
@@ -42,7 +46,10 @@ ROUNDS = int(os.environ.get("ROUNDS", "3"))
 CORE = os.environ.get("CORE", "2")
 MTK_TIMEOUT = float(os.environ.get("MTK_TIMEOUT", "1800"))
 TIMEOUT = float(os.environ.get("TIMEOUT", "3600"))
-VARIANTS = os.environ.get("VARIANTS", "casadi julia_kernel mtk_rodas5p mtk_fbdf").split()
+VARIANTS = os.environ.get("VARIANTS", "casadi julia_kernel_block julia_kernel_fbdf_block "
+                          "casadi_jl_fbdf_block mtk_fbdf_fd_block").split()
+JULIA = ["julia", "+" + os.environ.get("JULIA_CHANNEL", "1.14+opt")]
+JULIA_CASADI = ["julia", "+" + os.environ.get("CASADI_JL_CHANNEL", "1.13")]
 
 
 def replace_once(text, old, new):
@@ -120,17 +127,17 @@ def command(variant, n, timed):
         return pin + [str(ROOT / ".venv/bin/python"), str(timed / "chain.py"), str(n)]
     if variant in ("julia_kernel", "julia_kernel_block"):
         script = "chain_block.jl" if variant == "julia_kernel_block" else "chain.jl"
-        return pin + ["julia", f"--project={MWE}", str(timed / script), str(n)]
+        return pin + JULIA + [f"--project={MWE}", str(timed / script), str(n)]
     if variant in JULIA_KERNEL_ODE:
         solver = variant.removeprefix("julia_kernel_")
-        return pin + ["julia", f"--project={ROOT / 'julia_kernel'}",
+        return pin + JULIA + [f"--project={ROOT / 'julia_kernel'}",
                       str(ROOT / "julia_kernel/chain_julia_kernel.jl"), str(n), solver]
     if variant.startswith("casadi_jl_"):
         solver = variant.removeprefix("casadi_jl_")
-        return pin + ["julia", "+1.13", f"--project={ROOT / 'casadi_jl'}",
+        return pin + JULIA_CASADI + [f"--project={ROOT / 'casadi_jl'}",
                       str(ROOT / "casadi_jl/chain_julia_casadi.jl"), str(n), solver]
     solver = variant.removeprefix("mtk_")
-    return pin + ["julia", f"--project={ROOT / 'mtk'}", str(ROOT / "mtk/chain_mtk.jl"), str(n),
+    return pin + JULIA + [f"--project={ROOT / 'mtk'}", str(ROOT / "mtk/chain_mtk.jl"), str(n),
                   solver]
 
 
@@ -223,4 +230,5 @@ def main():
                           f"first {row['first_s']!s:>7} s  load {row['load1']:.1f}", flush=True)
 
 
-main()
+if __name__ == "__main__":
+    main()
