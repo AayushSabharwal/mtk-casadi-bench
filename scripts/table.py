@@ -59,8 +59,10 @@ VARIANTS = ALL_VARIANTS
 # the saddle form, by grid size g: tables only
 ALL_SADDLE = [
     ("saddle_kernel_fbdf", "kernel, FBDF"),
+    ("saddle_kernel_fbdf_schur", "kernel, FBDF, Schur complement"),
     ("saddle_mtk_fbdf", "MTK, FBDF, finite-difference Jacobian"),
     ("saddle_kernel_rodas5p", "kernel, Rodas5P"),
+    ("saddle_kernel_rodas5p_schur", "kernel, Rodas5P, Schur complement"),
     ("saddle_mtk_rodas5p", "MTK, Rodas5P, finite-difference Jacobian"),
 ]
 SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "julia_kernel_block": "Julia kernel block",
@@ -175,7 +177,8 @@ def saddle_tables(data, timeouts, nocache, grids, saddle):
     text = [
         "## Saddle form", "",
         "g is the grid size of the saddle form (saddle/): g × g corner nodes and (g - 1)² centres, "
-        "the boundary corners fixed; 6 states per free node. KLU for all.", "",
+        "the boundary corners fixed; 6 states per free node. KLU for all, on the whole matrix or on its "
+        "Schur complement (saddle/schur_klu.jl).", "",
         one("Time per step [µs] (saddle)", "us_per_step", 4),
         one("Steps in the 5 s flight (saddle)", "steps", 5),
         one("Flight time [s] (saddle)", "flight_s", 3),
@@ -196,8 +199,9 @@ def write_table(rows, data, timeouts, nocache, ns, grids=(), saddle=()):
         f"{len(rounds)} round(s); medians over rounds, and their smallest and largest value in the "
         "min–max column next to each variant where there is more than one. Machine load average at the start of a run: "
         f"{min(loads):.1f}–{max(loads):.1f}. One core and one thread per run, tolerance 1e-6.", "",
-        "N is the number of point masses in the chain (6N states). A timeout is a run that took "
-        "longer than the cap in total, so it has no steady-state numbers.", "",
+        "N is the number of point masses in the chain (6N states). A timeout is a run that hit a "
+        "cap: on its build and first solve (COMPILE_TIMEOUT) or in total, so it has no "
+        "steady-state numbers.", "",
     ]
     if VARIANTS:
         text += chain_tables(data, timeouts, nocache, ns)
@@ -309,7 +313,7 @@ def plot(data, timeouts, ns):
                               markersize=11, color=color, markeredgecolor=TEXT,
                               markeredgewidth=1.2, linestyle="none")
                 axis.annotate("timeout: " + " and ".join(SHORT[v] for v in names)
-                              + f",\n> {cap:.0f} s in total", (n, cap), xytext=(0, 14),
+                              + f",\n> {cap:.0f} s", (n, cap), xytext=(0, 14),
                               textcoords="offset points", fontsize=8, color=TEXT, ha="center")
         axis.margins(x=0.08, y=0.15)
     handles, labels = axes[0].get_legend_handles_labels()  # below the panels, clear of the lines

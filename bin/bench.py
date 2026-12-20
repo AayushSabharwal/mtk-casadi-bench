@@ -16,15 +16,19 @@ julia_kernel_rodas5p_block, and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU) and
 casadi_jl_rodas5p_block
 (casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run on Julia 1.13), and the
 saddle form, a 2D mesh instead of the chain: saddle_kernel_fbdf, saddle_kernel_rodas5p (the
-hand-written kernel, saddle/saddle_kernel.jl), saddle_mtk_fbdf and saddle_mtk_rodas5p (MTK without
+hand-written kernel with KLU, saddle/saddle_kernel.jl), saddle_kernel_fbdf_schur and
+saddle_kernel_rodas5p_schur (the same with KLU on the Schur complement, saddle/schur_klu.jl),
+saddle_mtk_fbdf and saddle_mtk_rodas5p (MTK without
 a generated Jacobian, saddle/saddle_mtk.jl), run for the grid sizes in GRID instead of N; their n
 column is the grid size, their tip columns the position of the probe node. Each
 run is pinned to one core, one thread. Rows are appended to output/results/results.csv as they finish,
 so an interrupted sweep keeps what it has.
 
 Environment: N, GRID (grid sizes of the saddle variants, default "4 10 20 40"), ROUNDS, CORE
-(default 2), MTK_TIMEOUT (seconds, default 1800, also for the saddle_mtk variants), TIMEOUT
-(default 3600, for the other variants), TOL (default 1e-6, passed to the MTK, casadi_jl,
+(default 2), COMPILE_TIMEOUT (seconds, default 30: a run is stopped if it has not finished its
+build and first solve by then, counted from its start, so with Julia's start-up and package
+loading), MTK_TIMEOUT (seconds, default 1800, for the whole run of an MTK variant, also the
+saddle_mtk ones), TIMEOUT (default 3600, for the other variants), TOL (default 1e-6, passed to the MTK, casadi_jl,
 julia_kernel_<solver> and saddle variants only), VARIANTS (default the five above, space
 separated), JULIA_OBJCACHE (set it to 0 to turn Julia 1.14's on-disk cache of compiled code off;
 by default it is on, cold in round 1 and warm after, as casadi's kernel cache), JULIA_CHANNEL
@@ -40,6 +44,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -55,6 +60,7 @@ ROUNDS = int(os.environ.get("ROUNDS", "3"))
 CORE = os.environ.get("CORE", "2")
 MTK_TIMEOUT = float(os.environ.get("MTK_TIMEOUT", "1800"))
 TIMEOUT = float(os.environ.get("TIMEOUT", "3600"))
+COMPILE_TIMEOUT = float(os.environ.get("COMPILE_TIMEOUT", "30"))
 VARIANTS = os.environ.get("VARIANTS", "casadi julia_kernel_block julia_kernel_fbdf_block "
                           "casadi_jl_fbdf_block mtk_fbdf_fd_block").split()
 JULIA = ("julia", "+" + os.environ.get("JULIA_CHANNEL", "1.14+opt"))
@@ -68,7 +74,8 @@ def replace_once(text, old, new):
 
 def timed_copies():
     """Copies of the vendored scripts that also time the build and the first flight. The vendored
-    files stay unchanged; the added lines only call the clock around existing statements."""
+    files stay unchanged; the added lines only call the clock around existing statements and print
+    the two times as soon as the first flight is done (see COMPILE_TIMEOUT)."""
     directory = OUT / "timed"
     directory.mkdir(parents=True, exist_ok=True)
     py = (MWE / "chain.py").read_text()
@@ -79,8 +86,8 @@ def timed_copies():
     py = replace_once(py, "tip = fly()[3 * N - 3:3 * N]",
                       "_f = timeit.default_timer()\n"
                       "tip = fly()[3 * N - 3:3 * N]\n"
-                      "_f = timeit.default_timer() - _f")
-    py += '\nprint(f"build {_b:.3f} s, first solve {_f:.3f} s")\n'
+                      "_f = timeit.default_timer() - _f\n"
+                      'print(f"build {_b:.3f} s, first solve {_f:.3f} s", flush=True)')
     jl = (MWE / "chain.jl").read_text()
     jl = replace_once(jl, "solver = Solver(chain, 1e-6, 1e-6)",
                       "build_seconds = time()\nsolver = Solver(chain, 1e-6, 1e-6)\n"
@@ -88,9 +95,10 @@ def timed_copies():
     jl = replace_once(jl, "tip = fly(solver, x, 5.0)[3chain.n-2:3chain.n]",
                       "first_seconds = time()\n"
                       "tip = fly(solver, x, 5.0)[3chain.n-2:3chain.n]\n"
-                      "first_seconds = time() - first_seconds")
-    jl += '\nprintln("build $(round(build_seconds; digits = 3)) s, ' \
-          'first solve $(round(first_seconds; digits = 3)) s")\n'
+                      "first_seconds = time() - first_seconds\n"
+                      'println("build $(round(build_seconds; digits = 3)) s, '
+                      'first solve $(round(first_seconds; digits = 3)) s")\n'
+                      "flush(stdout)")
     (directory / "chain.py").write_text(py)
     (directory / "chain.jl").write_text(jl)
     (directory / "chain_block.jl").write_text(block_lu_kernel(jl))
@@ -131,7 +139,8 @@ JULIA_KERNEL_ODE = ("julia_kernel_rodas5p", "julia_kernel_fbdf", "julia_kernel_r
 
 
 # the saddle form (saddle/): a 2D mesh, run for the grid sizes in GRID instead of N
-SADDLE = ("saddle_kernel_fbdf", "saddle_kernel_rodas5p", "saddle_mtk_fbdf", "saddle_mtk_rodas5p")
+SADDLE = ("saddle_kernel_fbdf", "saddle_kernel_rodas5p", "saddle_kernel_fbdf_schur",
+          "saddle_kernel_rodas5p_schur", "saddle_mtk_fbdf", "saddle_mtk_rodas5p")
 
 
 def is_mtk(variant):
@@ -167,7 +176,7 @@ def command(variant, n, timed):
         return pin + list(JULIA) + [f"--project={ROOT / 'julia_kernel'}",
                       str(ROOT / "julia_kernel/chain_julia_kernel.jl"), str(n), solver]
     if variant in SADDLE:
-        model, solver = variant.removeprefix("saddle_").split("_")
+        model, solver = variant.removeprefix("saddle_").split("_", 1)
         return pin + list(JULIA) + [f"--project={ROOT / 'saddle'}",
                       str(ROOT / f"saddle/saddle_{model}.jl"), str(n), solver]
     if variant.startswith("casadi_jl_"):
@@ -233,23 +242,66 @@ def run(variant, n, rnd, timed, stopped):
             shutil.rmtree(cold, ignore_errors=True)
         return row
     limit = MTK_TIMEOUT if is_mtk(variant) else TIMEOUT
-    start = time.time()
     try:
-        done = subprocess.run(command(variant, n, timed), env=env, capture_output=True, text=True,
-                              timeout=limit)
-        row["wall_s"] = round(time.time() - start, 2)
-        row.update(parse(done.stdout))
-        row["status"] = "ok" if done.returncode == 0 and row.get("steps") else "failed"
-        if row["status"] == "failed":
-            print(done.stderr[-2000:], file=sys.stderr)
-    except subprocess.TimeoutExpired:
-        row["wall_s"] = limit
-        row["status"] = "timeout"
-        stopped[variant] = f"{limit:.0f} s"
+        status, wall, stdout, stderr, returncode = watch(command(variant, n, timed), env, limit)
+        row["wall_s"] = wall
+        if status == "timeout":
+            row["status"] = "timeout"
+            stopped[variant] = f"{wall:.0f} s"
+        else:
+            row.update(parse(stdout))
+            row["status"] = "ok" if returncode == 0 and row.get("steps") else "failed"
+            if row["status"] == "failed":
+                print(stderr[-2000:], file=sys.stderr)
     finally:
         if cold:
             shutil.rmtree(cold, ignore_errors=True)
     return row
+
+
+def watch(cmd, env, limit):
+    """Run cmd; stop it if it has not printed its build and first solve times within
+    COMPILE_TIMEOUT seconds of its start, or not finished within `limit`. Returns the status
+    ("done" or "timeout"), the wall time (the cap that was hit, for a timeout), the output and the
+    return code."""
+    start = time.time()
+    process = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True)
+    out, err, compiled = [], [], threading.Event()
+
+    def read_out():
+        for line in process.stdout:
+            out.append(line)
+            if "first solve" in line:
+                compiled.set()
+
+    def read_err():
+        err.append(process.stderr.read())
+
+    readers = [threading.Thread(target=read_out), threading.Thread(target=read_err)]
+    for reader in readers:
+        reader.start()
+    status, wall = "done", None
+    # wait for the build and first solve, or the process's end (a failure before them)
+    while not compiled.wait(0.2):
+        if process.poll() is not None:
+            break
+        if time.time() - start > COMPILE_TIMEOUT:
+            status, wall = "timeout", COMPILE_TIMEOUT
+            break
+    if status == "done":
+        try:
+            process.wait(timeout=max(limit - (time.time() - start), 0))
+        except subprocess.TimeoutExpired:
+            status, wall = "timeout", limit
+    if status == "timeout":
+        process.kill()
+        process.wait()
+    for reader in readers:
+        reader.join()
+    if wall is None:
+        wall = round(time.time() - start, 2)
+    return status, wall, "".join(out), "".join(err), process.returncode
 
 
 def remove_cold_caches():

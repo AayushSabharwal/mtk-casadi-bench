@@ -67,7 +67,8 @@ build_seconds = @elapsed begin
 end
 
 first_seconds = @elapsed sol = fly(prob, algorithm)
+report_compile(build_seconds, first_seconds)
 seconds = minimum(@elapsed(fly(prob, algorithm)) for _ in 1:REPEATS)
 final_position(i) = m.free[i] == 0 ? m.start[i] :
     SVector((sol[v][end][m.free[i]] for v in (x, y, z))...)
-report(m, "mtk_$solver_name", g, sol, build_seconds, first_seconds, seconds, final_position)
+report(m, "mtk_$solver_name", g, sol, seconds, final_position)

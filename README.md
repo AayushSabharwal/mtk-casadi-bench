@@ -580,34 +580,54 @@ boundary corners are fixed on the saddle z = 5 (u + v - 2uv), with u = x/10 and 
 free nodes start flat at z = 2.5 m and relax for 5 s. The parameters are those of the
 original: 1 kg per node, springs of rest length 0.01 m with 2400 N/m and 100 Ns/m, 1 Ns/m of
 world-frame damping and no gravity. For g = 4 the mesh is that of `saddle_gridsize4.yaml`. The
-tolerance is 1e-6, as for the chain, and the block LU does not apply, so both variants use KLU:
+tolerance is 1e-6, as for the chain, and the block LU does not apply, so all variants use KLU:
 
 | variant | what it is |
 |---|---|
-| kernel | `saddle/saddle_kernel.jl`: a hand-written spring kernel, its Jacobian from ForwardDiff, as `julia_kernel/chain_julia_kernel.jl` |
+| kernel, KLU | `saddle/saddle_kernel.jl`: a hand-written spring kernel, its Jacobian from ForwardDiff, as `julia_kernel/chain_julia_kernel.jl` |
+| kernel, Schur complement | the same, with KLU on the Schur complement of the positions (`saddle/schur_klu.jl`, see below) |
 | MTK | `saddle/saddle_mtk.jl`: `mtkcompile`, no generated Jacobian: sparse finite differences on MTK's pattern, as `mtk_fbdf_fd` |
 
 MTK with the generated Jacobian is left out: at g = 10 it took 52 s for build and first solve
 (6.6 + 45.7 s), against 5.6 s without, for the same time per step.
 
 One run each with FBDF, on Julia 1.14.0-rc1, by hand (not with `bin/bench`, not pinned to a core,
-with the code cache on):
+with the code cache on; the kernel's build and first solve are with its code already in the
+cache, about 2.9 s at g = 4 with an empty one):
 
-| g | states | springs | kernel [µs/step] | MTK [µs/step] | kernel flight [s] | MTK flight [s] | kernel build + first solve [s] | MTK build + first solve [s] |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 4 | 78 | 36 | 4.7 | 3.8 | 0.032 | 0.025 | 2.9 | 3.1 |
-| 10 | 870 | 324 | 59.2 | 48.4 | 0.29 | 0.23 | 2.2 | 5.6 |
-| 20 | 4,110 | 1,444 | 430 | 379 | 1.91 | 1.70 | 3.0 | 26.6 |
-| 40 | 17,790 | 6,084 | 2,832 | 2,650 | 11.2 | 10.5 | 12.7 | 321 (57 + 263) |
+| g | states | springs | kernel, KLU [µs/step] | kernel, Schur [µs/step] | MTK [µs/step] | kernel, KLU, flight [s] | kernel, Schur, flight [s] | MTK flight [s] | kernel, KLU / Schur, build + first solve [s] | MTK build + first solve [s] |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 78 | 36 | 3.9 | 3.2 | 3.8 | 0.026 | 0.021 | 0.025 | 1.1 / 1.2 | 3.1 |
+| 10 | 870 | 324 | 48.0 | 38.3 | 48.4 | 0.23 | 0.18 | 0.23 | 1.3 / 1.4 | 5.6 |
+| 20 | 4,110 | 1,444 | 378 | 271 | 379 | 1.68 | 1.21 | 1.70 | 2.7 / 2.4 | 26.6 |
+| 40 | 17,790 | 6,084 | 2,395 | 1,526 | 2,650 | 9.5 | 6.1 | 10.5 | 11.0 / 7.6 | 321 (57 + 263) |
 
-The two agree on the final positions to 1e-7 m or better and on the step counts to 2 % (3972 and 3971
-steps at g = 40). As for the chain, MTK without a generated Jacobian is a little faster per step
-than the kernel (6–19 % here), and its compile cost grows with the size of the model, to more than
-5 minutes at g = 40, while the kernel's does not. The time per step grows faster than the number
-of states: from g = 20 to 40 the states grow 4.3 times and the time per step 6.6 times for the
-kernel and 7.0 times for MTK. Presumably that is KLU's fill-in on a 2D mesh, where the chain's
-block LU stays linear in N. The kernel's code is the same for every g, so its later runs found it
-in the code cache; MTK's generated code differs with g.
+All three agree on the final positions to 1e-7 m or better and on the step counts to 2 % (3972,
+3978 and 3971 steps at g = 40). The kernel with KLU is as fast per step as MTK without a generated
+Jacobian up to g = 20 and 10 % faster at g = 40; with the Schur complement it is 16–42 % faster
+than MTK. MTK's compile cost grows with the size of the model, to more than 5 minutes at g = 40,
+while the kernel's does not (its code is the same for every g; MTK's generated code differs).
+
+**Tuning the kernel.** A profile of one flight at g = 20 with KLU on the whole matrix: 64 % of the
+time in KLU's triangular solves (about 2.5 per step, 108 µs each), 21 % in the right-hand side,
+under 3 % in the 25 factorizations and the one Jacobian of the flight, the rest in FBDF itself.
+Two changes:
+
+1. The right-hand side adds each spring's force component by component (36 → 15 µs per call at
+   g = 20): indexing with an SVector of indices keeps its bounds checks under `@inbounds`, as in
+   the chain's `julia_kernel_block`. This is in both kernel variants.
+2. `saddle/schur_klu.jl`, a linear solver for LinearSolve: with the state ordered as all positions,
+   then all velocities, the rows of W = M/(γh) - J for the positions are two diagonals (positions
+   move at the velocities), so the positions can be eliminated exactly and KLU factors the Schur
+   complement S - R P⁻¹ Q, half the size of W with about half its stored entries. Its factors have
+   118,326 entries at g = 20 against 200,752 for W, and a solve takes 73 µs against 108.
+
+The time per step still grows faster than the number of states (6.3 times for KLU and 5.6 times
+for the Schur complement from g = 20 to 40, for 4.3 times the states): that is the fill-in of a
+direct solver on a 2D mesh, where the chain's block LU stays linear in N. It is about as small as
+it gets: a nested-dissection ordering (METIS) in place of KLU's AMD shrinks the factors of the
+Schur complement by only 6 %, and neither UMFPACK nor CHOLMOD (on its symmetric part) solves
+faster than KLU.
 
 ### Caveats
 
@@ -667,8 +687,11 @@ ROUNDS=1 N="5 20 80 320 640 1280" VARIANTS="mtk_fbdf_fd" bin/bench   # MTK witho
 ```
 
 A C compiler is needed for CasADi. The sweep writes one row per run to `output/results/results.csv` as it
-goes. Each MTK run is capped at 30 minutes (`MTK_TIMEOUT`), the others at an hour (`TIMEOUT`); a
-variant that hits its cap is skipped at the larger N. The progress shows two lines per run, one when it starts and one with its
+goes. A run is stopped if it has not finished its build and first solve 30 s after it started
+(`COMPILE_TIMEOUT`, counted with Julia's start-up and package loading); each MTK run is capped at
+30 minutes in all (`MTK_TIMEOUT`), the others at an hour (`TIMEOUT`); a variant that hits a cap is
+skipped at the larger N. With the 30 s cap, MTK at N = 1280 (46.7 s for build and first solve
+in the sweep above) stops; set `COMPILE_TIMEOUT=1800` to run it as before. The progress shows two lines per run, one when it starts and one with its
 result, each with the run count and the elapsed time:
 
 ```
@@ -692,7 +715,8 @@ without the [workaround](#linearsolve-workaround)). The MTK variants run with th
 set `JULIAUP_CHANNEL=1.13` to run them on Julia 1.13.
 
 The [saddle form](#saddle-form) is not in the default sweep. Its variants, `saddle_kernel_fbdf`,
-`saddle_mtk_fbdf`, `saddle_kernel_rodas5p` and `saddle_mtk_rodas5p`, run when named in `VARIANTS`,
+`saddle_kernel_fbdf_schur`, `saddle_mtk_fbdf`, `saddle_kernel_rodas5p`,
+`saddle_kernel_rodas5p_schur` and `saddle_mtk_rodas5p`, run when named in `VARIANTS`,
 for the grid sizes in `GRID` (default 4 10 20 40) instead of `N`; their `n` column in
 `results.csv` is the grid size, and `scripts/table.py` gives them tables of their own, not in the
 plot. In the sweep, or each on its own:
@@ -700,7 +724,7 @@ plot. In the sweep, or each on its own:
 ```bash
 julia --project=saddle -e 'using Pkg; Pkg.instantiate()'
 ROUNDS=1 VARIANTS="saddle_kernel_fbdf saddle_mtk_fbdf" bin/bench   # grid sizes 4 to 40
-julia --project=saddle saddle/saddle_kernel.jl 20 fbdf   # grid size 20; or rodas5p
+julia --project=saddle saddle/saddle_kernel.jl 20 fbdf   # grid size 20; or fbdf_schur, rodas5p, rodas5p_schur
 julia --project=saddle saddle/saddle_mtk.jl 20 fbdf      # or rodas5p
 ```
 

@@ -195,11 +195,13 @@ function fly()
     return solve!(integrator)
 end
 first_seconds = @elapsed sol = fly()
+# printed (and flushed) now, so that bin/bench.py can stop a run whose build and first solve take too long
+println("build ", round(build_seconds; digits = 2), " s, first solve ", round(first_seconds; digits = 2), " s")
+flush(stdout)
 steps, rejected = sol.stats.naccept, sol.stats.nreject
 tip = [sol.u[end][c * n] for c in 1:3]
 seconds = minimum(@elapsed(fly()) for _ in 1:REPEATS)
 
 println("$n masses ($solver_name): $steps steps, $rejected rejected")
 println("tip at t = 5 s: ", round.(tip; digits = 9))
-println("build ", round(build_seconds; digits = 2), " s, first solve ", round(first_seconds; digits = 2), " s")
 println(round(1e6seconds / steps; digits = 1), " us per step")

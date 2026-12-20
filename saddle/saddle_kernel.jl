@@ -1,15 +1,17 @@
 # The saddle form of saddle/mesh.jl with a hand-written kernel, as julia_kernel/chain_julia_kernel.jl
 # does for the chain: one spring written as a plain function of a static vector, its Jacobian from
 # ForwardDiff, the spring Jacobians added into a sparse pattern planned once, and Rodas5P or FBDF
-# from OrdinaryDiffEq with KLU. The block LU of common/block_lu.jl does not apply: the Jacobian of
-# a 2D mesh is not block tridiagonal.
+# from OrdinaryDiffEq with KLU, on the whole matrix or (_schur) on its Schur complement, half its
+# size (saddle/schur_klu.jl). The block LU of common/block_lu.jl does not apply: the Jacobian of a
+# 2D mesh is not block tridiagonal.
 #
 #     julia --project=saddle -e 'using Pkg; Pkg.instantiate()'
-#     julia --project=saddle saddle/saddle_kernel.jl [gridsize] [rodas5p|fbdf]
+#     julia --project=saddle saddle/saddle_kernel.jl [gridsize] [rodas5p|fbdf][_schur]
 
 using ForwardDiff, LinearAlgebra, SparseArrays, StaticArrays
 using OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU
 include(joinpath(@__DIR__, "mesh.jl"))
+include(joinpath(@__DIR__, "schur_klu.jl"))
 
 """The kernel: the pull of one spring on its first node, from pos_a, pos_b, vel_a, vel_b."""
 function spring(inputs, saddle)
@@ -57,8 +59,15 @@ function rate!(rate, x, model, t)
     rate[3nfree+1:6nfree] .= (-saddle.drag / saddle.mass) .* @view x[3nfree+1:6nfree]
     @inbounds for ends in m.springs
         pull = spring(inputs(x, m, ends, nfree), saddle) / saddle.mass
-        for (at, sign) in rows(m, ends, nfree)
-            at[1] > 0 && (rate[at] += sign * pull)
+        # add it component by component: indexing with an SVector of indices keeps its bounds
+        # checks under @inbounds
+        for (i, sign) in zip(ends, (1, -1))
+            f = m.free[i]
+            f == 0 && continue
+            j = 3nfree + 3f - 3
+            rate[j + 1] += sign * pull[1]
+            rate[j + 2] += sign * pull[2]
+            rate[j + 3] += sign * pull[3]
         end
     end
     return nothing
@@ -106,9 +115,13 @@ end
 
 g = isempty(ARGS) ? 4 : parse(Int, ARGS[1])
 solver_name = length(ARGS) > 1 ? ARGS[2] : "fbdf"
-linsolve = KLUFactorization()
-algorithm = solver_name == "fbdf" ? FBDF(; linsolve) : solver_name == "rodas5p" ? Rodas5P(; linsolve) :
-            error("solver must be rodas5p or fbdf")
+# rodas5p or fbdf with KLU; rodas5p_schur or fbdf_schur with KLU on the Schur complement of
+# saddle/schur_klu.jl
+method, linear = split(solver_name * "_klu", "_")[1:2]
+linsolve = linear == "klu" ? KLUFactorization() : linear == "schur" ? SchurKLU() :
+           error("unknown linear solver $linear")
+algorithm = method == "fbdf" ? FBDF(; linsolve) : method == "rodas5p" ? Rodas5P(; linsolve) :
+            error("solver must be rodas5p, fbdf, rodas5p_schur or fbdf_schur")
 
 build_seconds = @elapsed begin
     saddle = Saddle()
@@ -124,6 +137,7 @@ build_seconds = @elapsed begin
 end
 
 first_seconds = @elapsed sol = fly(prob, algorithm)
+report_compile(build_seconds, first_seconds)
 seconds = minimum(@elapsed(fly(prob, algorithm)) for _ in 1:REPEATS)
 final_position(i) = m.free[i] == 0 ? m.start[i] : sol.u[end][index(m, i, 0)]
-report(m, "kernel_$solver_name", g, sol, build_seconds, first_seconds, seconds, final_position)
+report(m, "kernel_$solver_name", g, sol, seconds, final_position)

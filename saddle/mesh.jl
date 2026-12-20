@@ -77,7 +77,15 @@ function displacement(m::Mesh, final_position)
     return maximum(moved), sum(moved) / length(moved)
 end
 
-function report(m::Mesh, name, g, sol, build_seconds, first_seconds, seconds, final_position)
+"""Print the build and first solve times, and flush them, as soon as they are known, so that
+bin/bench.py can stop a run whose build and first solve take too long."""
+function report_compile(build_seconds, first_seconds)
+    println("build ", round(build_seconds; digits = 2), " s, first solve ",
+            round(first_seconds; digits = 2), " s")
+    flush(stdout)
+end
+
+function report(m::Mesh, name, g, sol, seconds, final_position)
     steps, rejected = sol.stats.naccept, sol.stats.nreject
     largest, mean = displacement(m, final_position)
     nfree = count(>(0), m.free)
@@ -85,8 +93,6 @@ function report(m::Mesh, name, g, sol, build_seconds, first_seconds, seconds, fi
             "$(length(m.springs)) springs ($name): $steps steps, $rejected rejected")
     println("node $(probe(m)) at t = 5 s: ", round.(final_position(probe(m)); digits = 9))
     println("displacement: max ", round(largest; digits = 4), " m, mean ", round(mean; digits = 4), " m")
-    println("build ", round(build_seconds; digits = 2), " s, first solve ",
-            round(first_seconds; digits = 2), " s")
     println(round(1e6seconds / steps; digits = 1), " us per step")
 end
 
