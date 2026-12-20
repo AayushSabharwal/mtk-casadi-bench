@@ -18,6 +18,9 @@ casadi_jl_rodas5p_block
 run is pinned to one core, one thread. Rows are appended to output/results/results.csv as they finish,
 so an interrupted sweep keeps what it has.
 
+The optional variants `mtk_dnordsieck_array_block` and `mtk_dnordsieck_array_klu` use the
+completed array DAE and a nearest-neighbour analytic Jacobian (mtk/chain_mtk_array.jl).
+
 Environment: N, ROUNDS, CORE (default 2), MTK_TIMEOUT (seconds, default 1800), TIMEOUT (default
 3600, for the other variants), TOL (default 1e-6, passed to the MTK, casadi_jl and julia_kernel_<solver> variants
 only), VARIANTS (default the five above, space separated), JULIA_OBJCACHE (set it to 0 to
@@ -156,6 +159,10 @@ def command(variant, n, timed):
         solver = variant.removeprefix("casadi_jl_")
         return pin + list(JULIA_CASADI) + [f"--project={ROOT / 'casadi_jl'}",
                       str(ROOT / "casadi_jl/chain_julia_casadi.jl"), str(n), solver]
+    if variant in ("mtk_dnordsieck_array_block", "mtk_dnordsieck_array_klu"):
+        backend = variant.removeprefix("mtk_dnordsieck_array_")
+        return pin + list(JULIA) + [f"--project={ROOT / 'mtk'}",
+                      str(ROOT / "mtk/chain_mtk_array.jl"), str(n), backend]
     solver = variant.removeprefix("mtk_")
     return pin + list(JULIA) + [f"--project={ROOT / 'mtk'}", str(ROOT / "mtk/chain_mtk.jl"), str(n),
                   solver]

@@ -34,6 +34,7 @@ sparse and banded.
 | `mtk_rodas5p_block`, `mtk_fbdf_block` | the MTK model with the same block LU in place of KLU |
 | `mtk_fbdf_fd` | the MTK model without a generated Jacobian (`jac = false`): FBDF computes it by sparse finite differences on MTK's sparsity pattern, with KLU (see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)) |
 | `mtk_fbdf_fd_block` | the same, with the block LU in place of KLU |
+| `mtk_dnordsieck_array_block`, `mtk_dnordsieck_array_klu` | two completed MTK array equations with `DNordsieckBDF`, an in-place sparse Jacobian assembled one link at a time, and block LU or KLU |
 
 All runs use one core and one thread, and each run is a separate process.
 
@@ -45,6 +46,12 @@ on 1.14.0-beta2 ([docs/julia-1.14/](docs/julia-1.14/table.md)) the steady state 
 104 against 102 µs per step for MTK with FBDF at N = 320, with the same steps), the Julia kernel
 compiles slightly faster (1.7–3.1 against 2.3–3.1 s) and MTK with the generated Jacobian about
 1.8 times faster (87 against 158 s with FBDF at N = 320, code cache off).
+
+The [array DAE measurements](docs/array-dnordsieck.csv) use Julia 1.13.5. Run the array DAE directly with
+`julia +1.13.5 --project=mtk mtk/chain_mtk_array.jl 320`. The optional arguments select `block`,
+`klu`, or `lhl`, then `kernel` or `slices`. The `lhl` experiment requires fixed-pattern sparse
+DAE Newton assembly in OrdinaryDiffEq. The default array kernel walks the links once. The slices
+variant uses symbolic slice and broadcast equations. Both supply the sparse Jacobian directly.
 
 ## Results
 
