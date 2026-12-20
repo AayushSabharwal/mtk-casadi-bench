@@ -117,6 +117,24 @@ values and within 4.6 % for all but one (see [Caveats](#caveats)).
 | 1280 | 8.2 | 2.4 | 3.2 | 4.8 | 46.7 |
 | 2560 (one round) | 8.9 | 2.8 | 3.6 | 5.2 | 212 |
 
+**Build + first solve with warm caches** (in seconds; round 3 of the same sweep, when each variant
+had run at the same N twice before, so CasADi's kernel cache and Julia 1.14's code cache hold its
+code):
+
+| N | CasADi [s] | Julia kernel, block LU [s] | Julia kernel, FBDF, block LU [s] | CasADi from Julia, FBDF, block LU [s] | MTK, FBDF, no generated Jacobian, block LU [s] |
+|---:|---:|---:|---:|---:|---:|
+| 20 | 0.02 | 0.76 | 1.1 | 4.4 (no cache) | 2.1 |
+| 80 | 0.05 | 0.79 | 1.1 | 4.5 (no cache) | 2.5 |
+| 320 | 0.14 | 0.87 | 1.2 | 4.5 (no cache) | 4.7 |
+| 1280 | 0.54 | 1.2 | 1.4 | 4.8 (no cache) | 17.6 |
+
+With a warm cache CasADi's build takes 6–90 ms, and the rest is the first flight itself, which
+needs no compiling. The Julia variants gain less: the cache cuts their cost by 2.0–2.7 times,
+but they still take 0.8 s or more. CasADi from Julia runs on Julia 1.13, which has no such cache,
+so it compiles fully every time. MTK gains only once the same N has run before, since it
+generates new code for every N: in round 2 at N = 1280, with only the code of the smaller N
+cached, it took 44 s, against 47 s cold and 17.6 s here.
+
 What the compile cost includes: every run is a new process, so it is not a warm Julia session
 (and Revise plays no part). The clock starts after the packages are loaded. **Build** is the setup
 of the model and the solver: for MTK `mtkcompile` and `ODEProblem`, for CasADi building the
