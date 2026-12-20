@@ -182,12 +182,14 @@ def run(variant, n, rnd, timed, stopped):
     # (objcache). Both get the same treatment: every round-1 run gets an empty cache of its own, the
     # later rounds share one per variant that fills on first use, and a run is labelled by whether
     # it found it empty. Julia 1.13 has no such cache, so its runs are "n/a". JULIA_OBJCACHE=0 in
-    # the environment turns Julia's cache off.
+    # the environment turns Julia's cache off. The empty caches of round 1 (cold_*) are removed
+    # after their run.
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", JULIA_NUM_THREADS="1")
-    cache, cold_julia = "n/a", None
+    cache, cold = "n/a", None
     if variant == "casadi":
         if rnd == 1:
-            env["XDG_CACHE_HOME"] = tempfile.mkdtemp(prefix="cold_", dir=OUT)
+            cold = tempfile.mkdtemp(prefix="cold_", dir=OUT)
+            env["XDG_CACHE_HOME"] = cold
         else:
             warm = OUT / "cache" / "warm"
             env["XDG_CACHE_HOME"] = str(warm)
@@ -195,7 +197,7 @@ def run(variant, n, rnd, timed, stopped):
         cache = "warm" if any(home.rglob("*.so")) else "cold"
     elif env.get("JULIA_OBJCACHE") != "0" and has_objcache(julia_of(variant)):
         if rnd == 1:
-            objcache = cold_julia = Path(tempfile.mkdtemp(prefix="cold_julia_", dir=OUT))
+            objcache = cold = Path(tempfile.mkdtemp(prefix="cold_julia_", dir=OUT))
         else:
             objcache = OUT / "cache" / "julia" / variant
             objcache.mkdir(parents=True, exist_ok=True)
@@ -207,8 +209,8 @@ def run(variant, n, rnd, timed, stopped):
     row.update(round=rnd, n=n, variant=variant, cache=cache, load1=os.getloadavg()[0])
     if variant in stopped:
         row["status"] = f"skipped (>{stopped[variant]} at a smaller N)"
-        if cold_julia:
-            shutil.rmtree(cold_julia, ignore_errors=True)
+        if cold:
+            shutil.rmtree(cold, ignore_errors=True)
         return row
     limit = MTK_TIMEOUT if variant.startswith("mtk") else TIMEOUT
     start = time.time()
@@ -225,9 +227,16 @@ def run(variant, n, rnd, timed, stopped):
         row["status"] = "timeout"
         stopped[variant] = f"{limit:.0f} s"
     finally:
-        if cold_julia:
-            shutil.rmtree(cold_julia, ignore_errors=True)
+        if cold:
+            shutil.rmtree(cold, ignore_errors=True)
     return row
+
+
+def remove_cold_caches():
+    """Remove the empty round-1 caches (cold_*) that a run left behind, for example when it was
+    interrupted, and those of older sweeps."""
+    for path in OUT.glob("cold_*"):
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def main():
@@ -236,6 +245,13 @@ def main():
     path = OUT / "results.csv"
     new = not path.exists()
     stopped = {}
+    try:
+        sweep(path, new, timed, stopped)
+    finally:
+        remove_cold_caches()
+
+
+def sweep(path, new, timed, stopped):
     with path.open("a", newline="") as handle:
         writer = csv.DictWriter(handle, FIELDS)
         if new:
