@@ -173,7 +173,8 @@ MTK generates and compiles new code for the new model.
   [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)).
 - **Julia 1.14 caches compiled code on disk.** A run that repeats an earlier one loads its code
   and compiles several times faster (MTK without a generated Jacobian, with the block LU, at
-  N = 1280: 18 s in rounds 2 and 3 against 47 s in round 1; with the generated Jacobian and KLU at
+  N = 1280: 18 s in round 3, when the same N had run before, against 47 s in round 1, and 44 s in
+  round 2, whose cache held only the code for the smaller N; with the generated Jacobian and KLU at
   N = 320: 21–24 s against 87 s). All compile costs here are with an empty cache or the cache off,
   except those of the Julia 1.14 MTK runs with the generated Jacobian and KLU in
   [docs/julia-1.14/](docs/julia-1.14/table.md).
