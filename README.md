@@ -578,9 +578,27 @@ generated for any grid size g by [saddle/mesh.jl](saddle/mesh.jl). It has g × g
 10 m square and a centre node in each cell, joined to the four corners of its cell by springs. The
 boundary corners are fixed on the saddle z = 5 (u + v - 2uv), with u = x/10 and v = y/10, and the
 free nodes start flat at z = 2.5 m and relax for 5 s. The parameters are those of the
-original: 1 kg per node, springs of rest length 0.01 m with 2400 N/m and 100 Ns/m, 1 Ns/m of
-world-frame damping and no gravity. For g = 4 the mesh is that of `saddle_gridsize4.yaml`. The
-tolerance is 1e-6, as for the chain, and the block LU does not apply, so all variants use KLU:
+original: 1 kg per node, springs of unit stiffness 24 N and unit damping 1 Ns, divided by each
+spring's rest length l0 (so 24 N / l0 [N/m] and 1 Ns / l0 [Ns/m]), 1 Ns/m of world-frame damping
+and no gravity. For g = 4 the mesh is that of `saddle_gridsize4.yaml`. The tolerance is 1e-6, as
+for the chain, and the block LU does not apply, so all variants use KLU.
+
+**Rest length.** Set by the environment variable `SADDLE_REST`, for all saddle variants and
+`bin/bench`:
+
+- `prestretch` (the default): l0 = 0.98 times each spring's length at the start, a 2 % pre-stretch,
+  as in the first version of `saddle_form.jl` (August 2025). With rest lengths close to the
+  springs' lengths, our spring law (stiffness 24 N / l0) and that of SymbolicAWEModels.jl
+  (24 N / len, with len the current length) nearly agree: at g = 4, SymbolicAWEModels.jl (FBDF,
+  1e-6) gives a maximum and mean displacement of 0.1955 and 0.0732 m, ours 0.1956 and 0.0732 m,
+  and the probe node agrees to 1.2e-4 m.
+- `example`: l0 = 0.01 m for every spring, as the current `examples/saddle_form.jl`. The springs
+  start 180 to 430 times longer than their rest length (g = 3 to 5), so they are stiff (2400 N/m)
+  and the problem is stiff. With these rest lengths the two spring laws differ by that factor:
+  SymbolicAWEModels.jl gives a mean displacement of 0.516 m at g = 4, ours 0.428 m. Our mesh flown
+  with its law gives 0.516 m too, so the difference is the law, not the code. The results below
+  up to [the pre-stretch](#saddle-form-with-the-pre-stretch) were measured with these rest
+  lengths, before the pre-stretch was the default.
 
 | variant | what it is |
 |---|---|
@@ -593,7 +611,8 @@ tolerance is 1e-6, as for the chain, and the block LU does not apply, so all var
 MTK with the generated Jacobian is left out: at g = 10 it took 52 s for build and first solve
 (6.6 + 45.7 s), against 5.6 s without, for the same time per step.
 
-One run each with FBDF, by hand (not with `bin/bench`, not pinned to a core), on Julia 1.14.0-rc1
+**With `SADDLE_REST=example`.** One run each with FBDF, by hand (not with `bin/bench`, not
+pinned to a core), on Julia 1.14.0-rc1
 with the code cache on, and CasADi from Julia on Julia 1.13.5 (no code cache). The kernel's build
 and first solve are with its code already in the cache (about 2.9 s at g = 4 with an empty one).
 
@@ -653,6 +672,45 @@ direct solver on a 2D mesh, where the chain's block LU stays linear in N. It is 
 it gets: a nested-dissection ordering (METIS) in place of KLU's AMD shrinks the factors of the
 Schur complement by only 6 %, and neither UMFPACK nor CHOLMOD (on its symmetric part) solves
 faster than KLU.
+
+### Saddle form with the pre-stretch
+
+With the default `SADDLE_REST=prestretch` (rest lengths 0.98 times the start lengths, see
+[Saddle form](#saddle-form)), one round of `bin/bench` on Julia 1.14.0-rc1 (CasADi from Julia on
+1.13.5), pinned to one core, with an empty code cache:
+
+**Flight time** [s] (steps × time per step, for one 5 s flight):
+
+| g | states | steps FBDF / Rodas5P | kernel, FBDF, KLU | kernel, FBDF, Schur | CasADi, FBDF, KLU | CasADi, FBDF, Schur | MTK, FBDF | kernel, Rodas5P, Schur | CasADi, Rodas5P, Schur |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 78 | 106 / 33 | 0.00046 | 0.00041 | 0.00054 | 0.00048 | 0.00054 | 0.00058 | 0.00056 |
+| 10 | 870 | 123 / 44 | 0.0083 | 0.0067 | 0.0090 | 0.0076 | 0.0100 | 0.0124 | 0.0124 |
+| 20 | 4,110 | 131 / 49 | 0.083 | 0.067 | 0.086 | 0.078 | timeout | 0.132 | 0.139 |
+| 40 | 17,790 | 128 / 56 | 1.16 | 0.85 | 1.20 | 0.99 | – | 1.46 | 1.70 |
+
+**Build + first solve** [s], FBDF (KLU / Schur complement):
+
+| g | kernel | CasADi from Julia | MTK |
+|---:|---:|---:|---:|
+| 4 | 2.9 / 3.2 | 4.4 / 4.9 | 5.2 |
+| 10 | 2.9 / 3.2 | 4.4 / 4.9 | 8.8 |
+| 20 | 2.9 / 3.3 | 4.4 / 5.1 | > 30 (timeout) |
+| 40 | 4.2 / 4.2 | 5.7 / 6.3 | – |
+
+- **Not stiff any more.** The springs are soft (24 N / l0 is 7 to 10 N/m at g = 4), so FBDF takes
+  106 to 131 steps from g = 4 to 40, against about 4,000 to 6,700 with `SADDLE_REST=example`, and
+  its flight time drops by 57 times at g = 4 down to 8 times at g = 40 (kernel, KLU; 0.0067
+  against 0.185 s at g = 10 with the kernel and the Schur complement). All variants take the same
+  steps and reach the same final positions.
+- **The linear solver is most of the cost.** With so few steps a large part of them refactors the
+  matrix, so a step costs more than with `example` (514 against 271 µs at g = 20 with the kernel
+  and the Schur complement), and it grows with the fill-in of the 2D mesh: 6.6 ms at g = 40. The
+  Schur complement saves 9 % (g = 4) to 27 % (g = 40) with FBDF, and 40 % with Rodas5P at g = 40.
+- **FBDF is still faster than Rodas5P,** but by less: Rodas5P takes 2.3 to 3.2 times fewer steps at
+  4 to 6 times the cost per step (with the Schur complement 1.4 to 2.0 times slower in all).
+- **CasADi from Julia is 3 to 19 % slower than the kernel** with the same linear solver, and MTK
+  about 20 % with KLU. MTK's compile cost still grows with the mesh: it hit the 30 s
+  `COMPILE_TIMEOUT` at g = 20, and was skipped at g = 40.
 
 ### Caveats
 

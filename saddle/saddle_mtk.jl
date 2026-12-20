@@ -26,12 +26,12 @@ function saddle_system(saddle, m)
     vel(i) = (f = m.free[i]; f == 0 ? (0.0, 0.0, 0.0) : (vx[f], vy[f], vz[f]))
     # the force on each free node, from the world-frame damping and then the springs
     force = [(-saddle.drag) .* vel(i) for i in eachindex(m.start) if m.free[i] > 0]
-    for (a, b) in m.springs
+    for (s, (a, b)) in enumerate(m.springs)
         delta = pos(b) .- pos(a)
         len = sqrt(sum(abs2, delta))
         unit = delta ./ len
         rate = sum((vel(b) .- vel(a)) .* unit)
-        pull = (saddle.stiffness * (len - saddle.rest) + saddle.damping * rate) .* unit
+        pull = (m.stiffness[s] * (len - m.rest[s]) + m.damping[s] * rate) .* unit
         m.free[a] > 0 && (force[m.free[a]] = force[m.free[a]] .+ pull)
         m.free[b] > 0 && (force[m.free[b]] = force[m.free[b]] .- pull)
     end

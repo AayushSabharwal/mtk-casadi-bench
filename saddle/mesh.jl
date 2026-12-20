@@ -12,32 +12,62 @@
 # nodes, 13 free, 36 springs.
 #
 # The parameters are those of saddle_form.jl: no gravity and no wind, 1 kg per node, springs of
-# rest length 0.01 m with unit stiffness 24 N and unit damping 1 Ns (so 2400 N/m and 100 Ns/m, the
-# unit values divided by the rest length), the same in compression (compression_frac = 1), and a
-# world-frame damping of 1 Ns/m on every free node. The mass of the springs is left out.
+# unit stiffness 24 N and unit damping 1 Ns, divided by each spring's rest length (stiffness
+# 24 N / l0 [N/m], damping 1 Ns / l0 [Ns/m]), the same in compression (compression_frac = 1), and
+# a world-frame damping of 1 Ns/m on every free node. The mass of the springs is left out.
+#
+# The rest length l0 of each spring is set by the environment variable SADDLE_REST:
+#   prestretch (default): 0.98 times the spring's length at the start, a 2 % pre-stretch, as in
+#             the first version of saddle_form.jl (SymbolicAWEModels.jl, August 2025). The rest
+#             lengths are those of a real net, so the springs are soft (24 N / l0 is 7 to 10 N/m
+#             at g = 4) and their tension small (about 0.5 N).
+#   example:  0.01 m for every spring, as the current examples/saddle_form.jl. The springs start
+#             180 to 430 times longer than their rest length (g = 3 to 5), so they are stiff
+#             (2400 N/m) and pull with up to about 10 kN. SymbolicAWEModels.jl divides the unit
+#             stiffness by the current length instead of the rest length, so with these rest
+#             lengths it flies a different, much softer model; for the prestretch the two nearly agree.
 
 using StaticArrays
 
 const DURATION, REPEATS = 5.0, 20
 const TOLERANCE = parse(Float64, get(ENV, "TOL", "1e-6"))
+const SADDLE_REST = get(ENV, "SADDLE_REST", "prestretch")
+SADDLE_REST in ("prestretch", "example") || error("SADDLE_REST must be prestretch or example")
 
-"""The physical parameters: side [m], node mass [kg], spring rest length [m], stiffness [N/m] and
-damping [Ns/m], and the world-frame damping [Ns/m] of the free nodes."""
+"""The physical parameters: side [m], node mass [kg], unit stiffness [N] and unit damping [Ns] of
+the springs, the rest length of each spring as a fraction of its length at the start
+(`prestretch`), or if `rest` > 0 one rest length [m] for all, and the world-frame damping [Ns/m]
+of the free nodes."""
 Base.@kwdef struct Saddle
     side::Float64 = 10.0
     mass::Float64 = 1.0
-    rest::Float64 = 0.01
-    stiffness::Float64 = 24.0 / 0.01
-    damping::Float64 = 1.0 / 0.01
+    unit_stiffness::Float64 = 24.0
+    unit_damping::Float64 = 1.0
+    prestretch::Float64 = 0.98
+    rest::Float64 = SADDLE_REST == "example" ? 0.01 : 0.0
     drag::Float64 = 1.0
 end
 
 """The mesh: the start position of every node, the index of each node among the free nodes (0 for
-a fixed node) and the springs as pairs of nodes."""
+a fixed node), the springs as pairs of nodes, and each spring's rest length [m], stiffness [N/m]
+and damping [Ns/m]."""
 struct Mesh
     start::Vector{SVector{3, Float64}}
     free::Vector{Int}
     springs::Vector{Tuple{Int, Int}}
+    rest::Vector{Float64}
+    stiffness::Vector{Float64}
+    damping::Vector{Float64}
+end
+
+"""The mesh with the springs' rest lengths of `saddle`, and their unit stiffness [N] and unit
+damping [Ns] (by default those of `saddle` for all) divided by the rest lengths."""
+function Mesh(start, free, springs, saddle::Saddle;
+              unit_stiffness = fill(saddle.unit_stiffness, length(springs)),
+              unit_damping = fill(saddle.unit_damping, length(springs)))
+    rest = saddle.rest > 0 ? fill(saddle.rest, length(springs)) :
+           [saddle.prestretch * sqrt(sum(abs2, start[b] - start[a])) for (a, b) in springs]
+    return Mesh(start, free, springs, rest, unit_stiffness ./ rest, unit_damping ./ rest)
 end
 
 function mesh(g, saddle = Saddle())
@@ -64,7 +94,7 @@ function mesh(g, saddle = Saddle())
                for (di, dj) in ((0, 0), (1, 0), (0, 1), (1, 1))]
     free = zeros(Int, length(start))
     free[.!fixed] .= 1:count(.!fixed)
-    return Mesh(start, free, springs)
+    return Mesh(start, free, springs, saddle)
 end
 
 """The first free node (the centre of the first cell), to compare the final states. The node in
@@ -91,6 +121,8 @@ function report(m::Mesh, name, g, sol, seconds, final_position)
     nfree = count(>(0), m.free)
     println("grid $g: $(length(m.start)) nodes, $nfree free ($(6nfree) states), ",
             "$(length(m.springs)) springs ($name): $steps steps, $rejected rejected")
+    println("rest lengths ($SADDLE_REST): ", round(minimum(m.rest); sigdigits = 4), " to ",
+            round(maximum(m.rest); sigdigits = 4), " m")
     println("node $(probe(m)) at t = 5 s: ", round.(final_position(probe(m)); digits = 9))
     println("displacement: max ", round(largest; digits = 4), " m, mean ", round(mean; digits = 4), " m")
     println(round(1e6seconds / steps; digits = 1), " us per step")

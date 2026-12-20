@@ -15,9 +15,9 @@
 # Each free node can have a mass of its own, and gravity can pull in -z (saddle/saddle_from_yaml.jl
 # takes both from the YAML file); by default every node has the mass of `Saddle()` and there is no
 # gravity, as in saddle/mesh.jl. The spring kernel gives forces; the right-hand side divides each
-# node's sum by its mass, and the Jacobian scales each row by it. Each spring can also have a
-# stiffness and damping of its own, passed to the kernel as two more inputs; when all springs have
-# the same, they are constants in the kernel, as before.
+# node's sum by its mass, and the Jacobian scales each row by it. Each spring has a rest length,
+# stiffness and damping of its own (the mesh's), passed to the kernel as three more inputs; when all
+# springs have the same (SADDLE_REST=example, see saddle/mesh.jl), they are constants in it.
 #
 # CasADiNative.jl supports Julia 1.10 to 1.13 only (one binary per Julia minor), so it runs in the
 # casadi_jl project:
@@ -32,30 +32,29 @@ include(joinpath(@__DIR__, "schur_klu.jl"))
 
 """The kernel and its Jacobian: the pull of one spring on its first node, as a force (the second
 node gets minus it), from pos_a, pos_b, vel_a, vel_b; and its 3 × 12 Jacobian in those inputs.
-The stiffness [N/m] and damping [Ns/m] are the constants given, or with `per_spring` two more
-(scalar) inputs."""
-function spring_kernel(saddle, stiffness = saddle.stiffness, damping = saddle.damping;
-                       per_spring = false)
+The stiffness [N/m], damping [Ns/m] and rest length [m] are the constants given, or with
+`per_spring` three more (scalar) inputs."""
+function spring_kernel(stiffness, damping, rest; per_spring = false)
     pos_a, pos_b, vel_a, vel_b = (ca.SX.sym(name, 3) for name in ("pos_a", "pos_b", "vel_a", "vel_b"))
     if per_spring
-        stiffness, damping = ca.SX.sym("stiffness"), ca.SX.sym("damping")
+        stiffness, damping, rest = ca.SX.sym("stiffness"), ca.SX.sym("damping"), ca.SX.sym("rest")
     end
     delta = pos_b - pos_a
     len = ca.norm_2(delta)
     unit = delta / len
-    tension = stiffness * (len - saddle.rest) + damping * ca.dot(vel_b - vel_a, unit)
+    tension = stiffness * (len - rest) + damping * ca.dot(vel_b - vel_a, unit)
     pull = tension * unit
     states = [pos_a, pos_b, vel_a, vel_b]
-    inputs = per_spring ? push!(copy(states), stiffness, damping) : states
+    inputs = per_spring ? push!(copy(states), stiffness, damping, rest) : states
     return ca.Function("spring", inputs, [pull]),
            ca.Function("spring_jacobian", inputs, [ca.densify(ca.jacobian(pull, vcat(states...)))])
 end
 
 """The right-hand side as an MX vector of the MX state `x`, and the spring Jacobians of all
 springs as a dense 3 × 12s MX matrix (column-major: spring k's block is columns 12k - 11 to 12k).
-`masses` are those of the free nodes [kg], `gravity` the acceleration of gravity [m/s², in -z],
-`stiffness` [N/m] and `damping` [Ns/m] those of each spring."""
-function saddle_functions(x, saddle, m::Mesh, masses, gravity, stiffness, damping)
+`masses` are those of the free nodes [kg], `gravity` the acceleration of gravity [m/s², in -z];
+the springs' stiffness, damping and rest length are those of the mesh."""
+function saddle_functions(x, saddle, m::Mesh, masses, gravity)
     nfree, nsprings = count(>(0), m.free), length(m.springs)
     fixed = findall(==(0), m.free)
     # the columns of all nodes' positions: the free nodes' from the state, then the fixed ones'
@@ -69,12 +68,12 @@ function saddle_functions(x, saddle, m::Mesh, masses, gravity, stiffness, dampin
     a, b = first.(m.springs), last.(m.springs)
     inputs = (positions[:, column[a]], positions[:, column[b]],
               velocities[:, velocity_column[a]], velocities[:, velocity_column[b]])
-    # the same stiffness and damping for all springs (as in saddle/mesh.jl): constants in the kernel
-    uniform = allequal(stiffness) && allequal(damping)
-    spring, spring_jacobian = spring_kernel(saddle, first(stiffness), first(damping);
+    # the same parameters for all springs (SADDLE_REST=example): constants in the kernel
+    uniform = allequal(m.stiffness) && allequal(m.damping) && allequal(m.rest)
+    spring, spring_jacobian = spring_kernel(first(m.stiffness), first(m.damping), first(m.rest);
                                             per_spring = !uniform)
     if !uniform
-        inputs = (inputs..., ca.MX(ca.DM(collect(stiffness)')), ca.MX(ca.DM(collect(damping)')))
+        inputs = (inputs..., (ca.MX(ca.DM(collect(v)')) for v in (m.stiffness, m.damping, m.rest))...)
     end
     pulls = ca.map(spring, nsprings)(inputs...)
     # the pulls on each free node: +pull as a spring's first node, -pull as its second, up to four,
@@ -205,18 +204,14 @@ end
 
 """The ODE problem of mesh `m`: the right-hand side and the spring Jacobians compiled to C, the
 Jacobian's pattern planned once, and the free nodes at rest at their start positions. `masses`
-are those of the free nodes [kg], in their order, `gravity` [m/s²] pulls in -z, and `stiffness`
-[N/m] and `damping` [Ns/m] are those of each spring, in the order of `m.springs`. Shared with
-saddle/saddle_from_yaml.jl."""
+are those of the free nodes [kg], in their order, and `gravity` [m/s²] pulls in -z. The springs'
+rest lengths, stiffness and damping are those of the mesh. Shared with saddle/saddle_from_yaml.jl."""
 function casadi_problem(saddle, m::Mesh; masses = fill(saddle.mass, count(>(0), m.free)),
-                        gravity = 0.0, stiffness = fill(saddle.stiffness, length(m.springs)),
-                        damping = fill(saddle.damping, length(m.springs)))
+                        gravity = 0.0)
     nfree = count(>(0), m.free)
     length(masses) == nfree || throw(ArgumentError("need one mass for each of the $nfree free nodes"))
-    length(stiffness) == length(damping) == length(m.springs) ||
-        throw(ArgumentError("need a stiffness and a damping for each of the $(length(m.springs)) springs"))
     x = ca.MX.sym("x", 6nfree)
-    rhs, spring_jacobians = saddle_functions(x, saddle, m, masses, gravity, stiffness, damping)
+    rhs, spring_jacobians = saddle_functions(x, saddle, m, masses, gravity)
     rhs_c, spring_jacobians_c = compile_functions(
         [ca.Function("rhs", [x], [rhs]), ca.Function("spring_jacobians", [x], [spring_jacobians])],
         mktempdir())
@@ -238,7 +233,7 @@ final_position(m::Mesh, sol, i) = m.free[i] == 0 ? m.start[i] :
 """Build the mesh with `make_mesh(saddle)` and the problem, fly it once to compile, then time it
 and print the report. The build time includes making the mesh, as in saddle/saddle_kernel.jl.
 `make_mesh` returns the mesh, or the mesh and the keyword arguments of `casadi_problem` (the
-masses, gravity, and the springs' stiffness and damping)."""
+masses and gravity)."""
 function run_saddle(make_mesh, name, grid, solver_name)
     algorithm = solver(solver_name)
     local m, prob

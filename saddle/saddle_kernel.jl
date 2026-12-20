@@ -13,14 +13,14 @@ using OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU
 include(joinpath(@__DIR__, "mesh.jl"))
 include(joinpath(@__DIR__, "schur_klu.jl"))
 
-"""The kernel: the pull of one spring on its first node, from pos_a, pos_b, vel_a, vel_b."""
-function spring(inputs, saddle)
+"""The kernel: the pull of spring s of mesh m on its first node, from pos_a, pos_b, vel_a, vel_b."""
+Base.@propagate_inbounds function spring(inputs, m, s)
     pos_a, pos_b, vel_a, vel_b = (inputs[SVector(3k + 1, 3k + 2, 3k + 3)] for k in 0:3)
     delta = pos_b - pos_a
     len = norm(delta)
     unit = delta / len
     extension_rate = dot(vel_b - vel_a, unit)
-    tension = saddle.stiffness * (len - saddle.rest) + saddle.damping * extension_rate
+    tension = m.stiffness[s] * (len - m.rest[s]) + m.damping[s] * extension_rate
     return tension * unit
 end
 
@@ -57,8 +57,8 @@ function rate!(rate, x, model, t)
     nfree = length(x) ÷ 6
     rate[1:3nfree] .= @view x[3nfree+1:6nfree]
     rate[3nfree+1:6nfree] .= (-saddle.drag / saddle.mass) .* @view x[3nfree+1:6nfree]
-    @inbounds for ends in m.springs
-        pull = spring(inputs(x, m, ends, nfree), saddle) / saddle.mass
+    @inbounds for (s, ends) in enumerate(m.springs)
+        pull = spring(inputs(x, m, ends, nfree), m, s) / saddle.mass
         # add it component by component: indexing with an SVector of indices keeps its bounds
         # checks under @inbounds
         for (i, sign) in zip(ends, (1, -1))
@@ -80,7 +80,7 @@ function jacobian!(J, x, model, t)
     values[model.kinematic] .= 1
     values[model.diagonal] .= -saddle.drag / saddle.mass
     for (s, ends) in enumerate(m.springs)
-        jacobian = ForwardDiff.jacobian(spring_inputs -> spring(spring_inputs, saddle),
+        jacobian = ForwardDiff.jacobian(spring_inputs -> spring(spring_inputs, m, s),
                                         @inbounds inputs(x, m, ends, nfree))
         for (side, block) in enumerate((jacobian, -jacobian) ./ saddle.mass)
             @inbounds for j in 1:12, i in 1:3

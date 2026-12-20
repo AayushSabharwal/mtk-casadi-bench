@@ -39,6 +39,9 @@ separated), JULIA_OBJCACHE (set it to 0 to turn Julia 1.14's on-disk cache of co
 by default it is on, cold in round 1 and warm after, as casadi's kernel cache), JULIA_CHANNEL
 (juliaup channel of the Julia variants, default 1.14+opt) and CASADI_JL_CHANNEL (that of the
 casadi_jl, saddle_casadi and saddle_yaml variants, default 1.13; CasADiNative.jl does not support 1.14 yet).
+SADDLE_REST (rest lengths of the saddle's springs: prestretch, the default, 0.98 times their
+length at the start; example, 0.01 m for all, as examples/saddle_form.jl; see saddle/mesh.jl)
+is passed to the saddle variants.
 """
 
 import csv
