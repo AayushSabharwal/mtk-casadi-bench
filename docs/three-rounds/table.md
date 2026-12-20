@@ -63,3 +63,13 @@ N is the number of point masses in the chain (6N states). A timeout is a run tha
 | 80 | 480 | 0.041 |  | 0.877 |  | 1.94 |  | 3 | 2.98 … 3.01 | 2.84 |  |
 | 320 | 1,920 | 0.116 |  | 0.94 |  | 2.01 |  | 3.05 | 3.04 … 3.06 | 4.96 |  |
 | 1280 | 7,680 | 0.457 |  | 1.26 |  | 2.19 |  | 3.29 | 3.17 … 3.3 | 34.9 |  |
+
+### Build + first solve with a warm cache [s] (from round 3 on: the cache holds the code for the same N)
+
+| N | states | CasADi (C kernels) | Julia kernel, block LU | Julia kernel, FBDF, block LU | CasADi from Julia, FBDF, block LU | MTK, FBDF, finite-difference Jacobian, block LU |
+|---:|---:|---:|---:|---:|---:|---:|
+| 5 | 30 | 0.01 | 0.763 | 1.08 | 4.46 (no cache) | 1.99 |
+| 20 | 120 | 0.017 | 0.763 | 1.08 | 4.43 (no cache) | 2.06 |
+| 80 | 480 | 0.05 | 0.794 | 1.09 | 4.5 (no cache) | 2.46 |
+| 320 | 1,920 | 0.143 | 0.874 | 1.17 | 4.51 (no cache) | 4.72 |
+| 1280 | 7,680 | 0.544 | 1.2 | 1.39 | 4.75 (no cache) | 17.6 |

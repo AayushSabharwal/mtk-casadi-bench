@@ -10,6 +10,11 @@ variant gives the smallest and largest of them, where there is more than one. Th
 build plus the first solve; only rows with an empty cache count (cache = cold: casadi's kernel
 cache, Julia 1.14's code cache; n/a for Julia 1.13), since that is the cost of the first run. A run that hit the time cap has no breakdown: its compile
 cost is shown as a lower bound ">1800 s" and it has no steady-state numbers.
+
+The warm table has the build plus the first solve of the runs whose cache already held the code
+for the same N: rounds 2 and later share one cache per variant, so these are the runs from round 3
+on (round 1 has a cache of its own that is thrown away). Runs without a cache (n/a: Julia 1.13, or
+JULIA_OBJCACHE=0) are shown there marked "(no cache)".
 """
 
 import csv
@@ -73,10 +78,18 @@ def load():
 
 
 def collect(rows):
-    """{(variant, n): {metric: [values over rounds]}} and the timeout cap per (variant, n)."""
-    data, timeouts = defaultdict(lambda: defaultdict(list)), {}
-    for row in rows:
+    """{(variant, n): {metric: [values over rounds]}}, the timeout cap per (variant, n), and the
+    (variant, n) whose runs had no cache."""
+    data, timeouts, nocache = defaultdict(lambda: defaultdict(list)), {}, set()
+    shared = set()  # (variant, n) that already ran with the shared cache (round 2 on)
+    for row in sorted(rows, key=lambda r: r["round"]):
         key = (row["variant"], row["n"])
+        if row["round"] >= 2 and not row["status"].startswith("skipped"):
+            if key in shared and row["status"] == "ok":
+                data[key]["warm_s"].append(row["build_s"] + row["first_s"])
+                if row["cache"] == "n/a":
+                    nocache.add(key)
+            shared.add(key)
         if row["status"] == "timeout":
             timeouts[key] = row["wall_s"]
         if row["status"] != "ok":
@@ -87,7 +100,7 @@ def collect(rows):
             data[key]["compile_s"].append(row["build_s"] + row["first_s"])
             data[key]["build_s"].append(row["build_s"])
             data[key]["first_s"].append(row["first_s"])
-    return data, timeouts
+    return data, timeouts, nocache
 
 
 def median(data, variant, n, metric):
@@ -107,7 +120,7 @@ def value_range(data, variant, n, metric, digits=3):
     return f"{fmt(min(values), digits)} … {fmt(max(values), digits)}"
 
 
-def table(data, timeouts, ns, title, metric, digits=3, bound=False):
+def table(data, timeouts, ns, title, metric, digits=3, bound=False, nocache=()):
     # a min–max column next to each variant, when any of its cells has more than one round
     ranged = [any(len(data.get((variant, n), {}).get(metric) or []) > 1 for n in ns)
               for variant, *_ in VARIANTS]
@@ -128,14 +141,16 @@ def table(data, timeouts, ns, title, metric, digits=3, bound=False):
             elif value is None and (variant, n) in timeouts:
                 cells.append("timeout")
             else:
-                cells.append(fmt(value, digits))
+                cells.append(fmt(value, digits)
+                             + (" (no cache)" if value is not None and (variant, n) in nocache
+                                else ""))
             if has_range:
                 cells.append(value_range(data, variant, n, metric, digits))
         lines.append(f"| {n} | {6 * n:,} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 
-def write_table(rows, data, timeouts, ns):
+def write_table(rows, data, timeouts, nocache, ns):
     rounds = sorted({row["round"] for row in rows})
     loads = [row["load1"] for row in rows if row["load1"] is not None]
     text = [
@@ -157,6 +172,10 @@ def write_table(rows, data, timeouts, ns):
         table(data, timeouts, ns, "– of which build [s]", "build_s", 3),
         table(data, timeouts, ns, "– of which first solve [s]", "first_s", 3),
     ]
+    if any("warm_s" in metrics for metrics in data.values()):
+        text.append(table(data, timeouts, ns,
+                          "Build + first solve with a warm cache [s] (from round 3 on: the cache "
+                          "holds the code for the same N)", "warm_s", 3, nocache=nocache))
     (OUT / "table.md").write_text("\n".join(text))
 
 
@@ -264,9 +283,9 @@ def main():
     rows = load()
     present = {row["variant"] for row in rows}
     VARIANTS = [v for v in ALL_VARIANTS if v[0] in present]
-    data, timeouts = collect(rows)
+    data, timeouts, nocache = collect(rows)
     ns = sorted({row["n"] for row in rows})
-    write_table(rows, data, timeouts, ns)
+    write_table(rows, data, timeouts, nocache, ns)
     plot(data, timeouts, ns)
     print(f"wrote {OUT / 'table.md'} and {OUT / 'plot.png'}")
 
