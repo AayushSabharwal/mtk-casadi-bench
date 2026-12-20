@@ -14,15 +14,20 @@ Jacobian, KLU), mtk_rodas5p_block and mtk_fbdf_block (generated Jacobian, block 
 (sparse finite differences, KLU), julia_kernel_rodas5p, julia_kernel_fbdf and
 julia_kernel_rodas5p_block, and casadi_jl_rodas5p, casadi_jl_fbdf (with KLU) and
 casadi_jl_rodas5p_block
-(casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run on Julia 1.13). Each
+(casadi_jl/chain_julia_casadi.jl, CasADi's native Julia bindings, run on Julia 1.13), and the
+saddle form, a 2D mesh instead of the chain: saddle_kernel_fbdf, saddle_kernel_rodas5p (the
+hand-written kernel, saddle/saddle_kernel.jl), saddle_mtk_fbdf and saddle_mtk_rodas5p (MTK without
+a generated Jacobian, saddle/saddle_mtk.jl), run for the grid sizes in GRID instead of N; their n
+column is the grid size, their tip columns the position of the probe node. Each
 run is pinned to one core, one thread. Rows are appended to output/results/results.csv as they finish,
 so an interrupted sweep keeps what it has.
 
-Environment: N, ROUNDS, CORE (default 2), MTK_TIMEOUT (seconds, default 1800), TIMEOUT (default
-3600, for the other variants), TOL (default 1e-6, passed to the MTK, casadi_jl and julia_kernel_<solver> variants
-only), VARIANTS (default the five above, space separated), JULIA_OBJCACHE (set it to 0 to
-turn Julia 1.14's on-disk cache of compiled code off; by default it is on, cold in round 1 and
-warm after, as casadi's kernel cache), JULIA_CHANNEL
+Environment: N, GRID (grid sizes of the saddle variants, default "4 10 20 40"), ROUNDS, CORE
+(default 2), MTK_TIMEOUT (seconds, default 1800, also for the saddle_mtk variants), TIMEOUT
+(default 3600, for the other variants), TOL (default 1e-6, passed to the MTK, casadi_jl,
+julia_kernel_<solver> and saddle variants only), VARIANTS (default the five above, space
+separated), JULIA_OBJCACHE (set it to 0 to turn Julia 1.14's on-disk cache of compiled code off;
+by default it is on, cold in round 1 and warm after, as casadi's kernel cache), JULIA_CHANNEL
 (juliaup channel of the Julia variants, default 1.14+opt) and CASADI_JL_CHANNEL (that of the
 casadi_jl variants, default 1.13; CasADiNative.jl does not support 1.14 yet).
 """
@@ -45,6 +50,7 @@ FIELDS = ["round", "n", "variant", "cache", "status", "steps", "rejected", "us_p
           "flight_s", "build_s", "first_s", "tip_x", "tip_y", "tip_z", "load1", "wall_s"]
 
 NS = [int(v) for v in os.environ.get("N", "5 20 80 320 1280").split()]
+GRID = [int(v) for v in os.environ.get("GRID", "4 10 20 40").split()]
 ROUNDS = int(os.environ.get("ROUNDS", "3"))
 CORE = os.environ.get("CORE", "2")
 MTK_TIMEOUT = float(os.environ.get("MTK_TIMEOUT", "1800"))
@@ -124,6 +130,14 @@ JULIA_KERNEL_ODE = ("julia_kernel_rodas5p", "julia_kernel_fbdf", "julia_kernel_r
                     "julia_kernel_fbdf_block")
 
 
+# the saddle form (saddle/): a 2D mesh, run for the grid sizes in GRID instead of N
+SADDLE = ("saddle_kernel_fbdf", "saddle_kernel_rodas5p", "saddle_mtk_fbdf", "saddle_mtk_rodas5p")
+
+
+def is_mtk(variant):
+    return variant.startswith(("mtk", "saddle_mtk"))
+
+
 def julia_of(variant):
     """The julia command of a variant, None for casadi."""
     if variant == "casadi":
@@ -152,6 +166,10 @@ def command(variant, n, timed):
         solver = variant.removeprefix("julia_kernel_")
         return pin + list(JULIA) + [f"--project={ROOT / 'julia_kernel'}",
                       str(ROOT / "julia_kernel/chain_julia_kernel.jl"), str(n), solver]
+    if variant in SADDLE:
+        model, solver = variant.removeprefix("saddle_").split("_")
+        return pin + list(JULIA) + [f"--project={ROOT / 'saddle'}",
+                      str(ROOT / f"saddle/saddle_{model}.jl"), str(n), solver]
     if variant.startswith("casadi_jl_"):
         solver = variant.removeprefix("casadi_jl_")
         return pin + list(JULIA_CASADI) + [f"--project={ROOT / 'casadi_jl'}",
@@ -165,7 +183,9 @@ def parse(output):
     row = {}
     if m := re.search(r"(\d+) masses.*?: (\d+) steps, (\d+) rejected", output):
         row["steps"], row["rejected"] = int(m[2]), int(m[3])
-    if m := re.search(r"tip at t = 5 s: \[([^\]]*)\]", output):
+    if m := re.search(r"grid (\d+):.*?: (\d+) steps, (\d+) rejected", output):  # the saddle
+        row["steps"], row["rejected"] = int(m[2]), int(m[3])
+    if m := re.search(r"(?:tip|node \d+) at t = 5 s: \[([^\]]*)\]", output):
         x, y, z = (float(v) for v in re.split(r"[,\s]+", m[1].strip()))
         row.update(tip_x=x, tip_y=y, tip_z=z)
     if m := re.search(r"([\d.]+) us per step", output):
@@ -203,7 +223,7 @@ def run(variant, n, rnd, timed, stopped):
             objcache.mkdir(parents=True, exist_ok=True)
         env["JULIA_OBJCACHE_PATH"] = str(objcache)
         cache = "warm" if any(f.is_file() for f in objcache.rglob("*")) else "cold"
-    if variant.startswith(("mtk", "casadi_jl")) or variant in JULIA_KERNEL_ODE:
+    if variant.startswith(("mtk", "casadi_jl")) or variant in JULIA_KERNEL_ODE + SADDLE:
         env["TOL"] = os.environ.get("TOL", "1e-6")
     row = dict.fromkeys(FIELDS, "")
     row.update(round=rnd, n=n, variant=variant, cache=cache, load1=os.getloadavg()[0])
@@ -212,7 +232,7 @@ def run(variant, n, rnd, timed, stopped):
         if cold:
             shutil.rmtree(cold, ignore_errors=True)
         return row
-    limit = MTK_TIMEOUT if variant.startswith("mtk") else TIMEOUT
+    limit = MTK_TIMEOUT if is_mtk(variant) else TIMEOUT
     start = time.time()
     try:
         done = subprocess.run(command(variant, n, timed), env=env, capture_output=True, text=True,
@@ -256,16 +276,21 @@ def sweep(path, new, timed, stopped):
         writer = csv.DictWriter(handle, FIELDS)
         if new:
             writer.writeheader()
-        total, count, start = ROUNDS * len(NS) * len(VARIANTS), 0, time.time()
+        # the chain variants for each N, then the saddle variants for each grid size
+        chain = [v for v in VARIANTS if v not in SADDLE]
+        saddle = [v for v in VARIANTS if v in SADDLE]
+        runs = [("N", n, chain) for n in NS] + [("g", g, saddle) for g in GRID]
+        total = ROUNDS * sum(len(variants) for _, _, variants in runs)
+        count, start = 0, time.time()
         for rnd in range(1, ROUNDS + 1):
-            for n in NS:
-                for variant in VARIANTS:
+            for size, n, variants in runs:
+                for variant in variants:
                     count += 1
 
                     def prefix():
                         elapsed = int(time.time() - start)
                         clock = f"{elapsed // 3600}:{elapsed // 60 % 60:02}:{elapsed % 60:02}"
-                        return f"[{count}/{total} {clock}] round {rnd} N={n:<5} {variant:<23}"
+                        return f"[{count}/{total} {clock}] round {rnd} {size}={n:<5} {variant:<23}"
 
                     if variant not in stopped:
                         print(f"{prefix()} running ...", flush=True)

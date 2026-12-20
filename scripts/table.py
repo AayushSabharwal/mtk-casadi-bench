@@ -15,6 +15,9 @@ The warm table has the build plus the first solve of the runs whose cache alread
 for the same N: rounds 2 and later share one cache per variant, so these are the runs from round 3
 on (round 1 has a cache of its own that is thrown away). Runs without a cache (n/a: Julia 1.13, or
 JULIA_OBJCACHE=0) are shown there marked "(no cache)".
+
+The saddle variants (saddle/, a 2D mesh) get tables of their own, by grid size g; they are not in
+the plot.
 """
 
 import csv
@@ -53,6 +56,13 @@ ALL_VARIANTS = [
     ("mtk_fbdf_fd_block", "MTK, FBDF, finite-difference Jacobian, block LU", "#8e5bd8", "D"),
 ]
 VARIANTS = ALL_VARIANTS
+# the saddle form, by grid size g: tables only
+ALL_SADDLE = [
+    ("saddle_kernel_fbdf", "kernel, FBDF"),
+    ("saddle_mtk_fbdf", "MTK, FBDF, finite-difference Jacobian"),
+    ("saddle_kernel_rodas5p", "kernel, Rodas5P"),
+    ("saddle_mtk_rodas5p", "MTK, Rodas5P, finite-difference Jacobian"),
+]
 SHORT = {"casadi": "CasADi", "julia_kernel": "Julia kernel", "julia_kernel_block": "Julia kernel block",
          "julia_kernel_fbdf": "Julia kernel FBDF", "julia_kernel_fbdf_block": "Julia kernel FBDF block", "mtk_rodas5p": "MTK Rodas5P",
          "mtk_fbdf": "MTK FBDF", "casadi_jl_rodas5p": "CasADi-Julia Rodas5P",
@@ -120,12 +130,20 @@ def value_range(data, variant, n, metric, digits=3):
     return f"{fmt(min(values), digits)} … {fmt(max(values), digits)}"
 
 
-def table(data, timeouts, ns, title, metric, digits=3, bound=False, nocache=()):
+def saddle_states(g):
+    """The states of the saddle of grid size g: 6 per free node, the (g - 2)² inner corners and the
+    (g - 1)² centres."""
+    return 6 * ((g - 2) ** 2 + (g - 1) ** 2)
+
+
+def table(data, timeouts, ns, title, metric, digits=3, bound=False, nocache=(), variants=None,
+          size="N", states=lambda n: 6 * n):
+    variants = VARIANTS if variants is None else variants
     # a min–max column next to each variant, when any of its cells has more than one round
     ranged = [any(len(data.get((variant, n), {}).get(metric) or []) > 1 for n in ns)
-              for variant, *_ in VARIANTS]
-    header, align = ["N", "states"], ["---:", "---:"]
-    for (variant, label, *_), has_range in zip(VARIANTS, ranged):
+              for variant, *_ in variants]
+    header, align = [size, "states"], ["---:", "---:"]
+    for (variant, label, *_), has_range in zip(variants, ranged):
         header.append(label)
         align.append("---:")
         if has_range:
@@ -134,7 +152,7 @@ def table(data, timeouts, ns, title, metric, digits=3, bound=False, nocache=()):
     lines = [f"### {title}", "", "| " + " | ".join(header) + " |", "|" + "|".join(align) + "|"]
     for n in ns:
         cells = []
-        for (variant, *_), has_range in zip(VARIANTS, ranged):
+        for (variant, *_), has_range in zip(variants, ranged):
             value = median(data, variant, n, metric)
             if value is None and bound and (variant, n) in timeouts:
                 cells.append(f">{timeouts[(variant, n)]:.0f} (timeout)")
@@ -146,11 +164,31 @@ def table(data, timeouts, ns, title, metric, digits=3, bound=False, nocache=()):
                                 else ""))
             if has_range:
                 cells.append(value_range(data, variant, n, metric, digits))
-        lines.append(f"| {n} | {6 * n:,} | " + " | ".join(cells) + " |")
+        lines.append(f"| {n} | {states(n):,} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 
-def write_table(rows, data, timeouts, nocache, ns):
+def saddle_tables(data, timeouts, nocache, grids, saddle):
+    def one(title, metric, digits, **kwargs):
+        return table(data, timeouts, grids, title, metric, digits, variants=saddle, size="g",
+                     states=saddle_states, **kwargs)
+    text = [
+        "## Saddle form", "",
+        "g is the grid size of the saddle form (saddle/): g × g corner nodes and (g - 1)² centres, "
+        "the boundary corners fixed; 6 states per free node. KLU for all.", "",
+        one("Time per step [µs] (saddle)", "us_per_step", 4),
+        one("Steps in the 5 s flight (saddle)", "steps", 5),
+        one("Flight time [s] (saddle)", "flight_s", 3),
+        one("Compile cost [s] (saddle; build + first solve, with an empty code cache)",
+            "compile_s", 3, bound=True),
+    ]
+    if any("warm_s" in data.get((v, g), {}) for v, _ in saddle for g in grids):
+        text.append(one("Build + first solve with a warm cache [s] (saddle)", "warm_s", 3,
+                        nocache=nocache))
+    return text
+
+
+def write_table(rows, data, timeouts, nocache, ns, grids=(), saddle=()):
     rounds = sorted({row["round"] for row in rows})
     loads = [row["load1"] for row in rows if row["load1"] is not None]
     text = [
@@ -160,6 +198,16 @@ def write_table(rows, data, timeouts, nocache, ns):
         f"{min(loads):.1f}–{max(loads):.1f}. One core and one thread per run, tolerance 1e-6.", "",
         "N is the number of point masses in the chain (6N states). A timeout is a run that took "
         "longer than the cap in total, so it has no steady-state numbers.", "",
+    ]
+    if VARIANTS:
+        text += chain_tables(data, timeouts, nocache, ns)
+    if saddle:
+        text += saddle_tables(data, timeouts, nocache, grids, saddle)
+    (OUT / "table.md").write_text("\n".join(text))
+
+
+def chain_tables(data, timeouts, nocache, ns):
+    text = [
         table(data, timeouts, ns, "Time per step [µs] (steady state, minimum of 20 repeats)",
               "us_per_step", 4),
         table(data, timeouts, ns, "Steps in the 5 s flight", "steps", 5),
@@ -176,7 +224,7 @@ def write_table(rows, data, timeouts, nocache, ns):
         text.append(table(data, timeouts, ns,
                           "Build + first solve with a warm cache [s] (from round 3 on: the cache "
                           "holds the code for the same N)", "warm_s", 3, nocache=nocache))
-    (OUT / "table.md").write_text("\n".join(text))
+    return text
 
 
 def style(axis, title, ylabel):
@@ -197,6 +245,8 @@ def style(axis, title, ylabel):
 def spread(values, gap):
     """`values` (sorted) moved apart to at least `gap`, as little and as evenly as can be."""
     placed = list(values)
+    if not placed:  # no labels, as with a single N
+        return placed
     for i in range(1, len(placed)):
         placed[i] = max(placed[i], placed[i - 1] + gap)
     shift = sum(p - v for p, v in zip(placed, values)) / len(values)
@@ -283,11 +333,17 @@ def main():
     rows = load()
     present = {row["variant"] for row in rows}
     VARIANTS = [v for v in ALL_VARIANTS if v[0] in present]
+    saddle = [v for v in ALL_SADDLE if v[0] in present]
     data, timeouts, nocache = collect(rows)
-    ns = sorted({row["n"] for row in rows})
-    write_table(rows, data, timeouts, nocache, ns)
-    plot(data, timeouts, ns)
-    print(f"wrote {OUT / 'table.md'} and {OUT / 'plot.png'}")
+    is_saddle = {v for v, _ in ALL_SADDLE}
+    ns = sorted({row["n"] for row in rows if row["variant"] not in is_saddle})
+    grids = sorted({row["n"] for row in rows if row["variant"] in is_saddle})
+    write_table(rows, data, timeouts, nocache, ns, grids, saddle)
+    if VARIANTS:
+        plot(data, timeouts, ns)
+        print(f"wrote {OUT / 'table.md'} and {OUT / 'plot.png'}")
+    else:
+        print(f"wrote {OUT / 'table.md'}")
 
 
 main()

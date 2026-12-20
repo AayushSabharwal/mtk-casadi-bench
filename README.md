@@ -691,10 +691,15 @@ Each variant can also be run on its own, for example
 without the [workaround](#linearsolve-workaround)). The MTK variants run with the default `julia`;
 set `JULIAUP_CHANNEL=1.13` to run them on Julia 1.13.
 
-The [saddle form](#saddle-form) is not in the sweep either:
+The [saddle form](#saddle-form) is not in the default sweep. Its variants, `saddle_kernel_fbdf`,
+`saddle_mtk_fbdf`, `saddle_kernel_rodas5p` and `saddle_mtk_rodas5p`, run when named in `VARIANTS`,
+for the grid sizes in `GRID` (default 4 10 20 40) instead of `N`; their `n` column in
+`results.csv` is the grid size, and `scripts/table.py` gives them tables of their own, not in the
+plot. In the sweep, or each on its own:
 
 ```bash
 julia --project=saddle -e 'using Pkg; Pkg.instantiate()'
+ROUNDS=1 VARIANTS="saddle_kernel_fbdf saddle_mtk_fbdf" bin/bench   # grid sizes 4 to 40
 julia --project=saddle saddle/saddle_kernel.jl 20 fbdf   # grid size 20; or rodas5p
 julia --project=saddle saddle/saddle_mtk.jl 20 fbdf      # or rodas5p
 ```
