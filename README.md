@@ -23,7 +23,7 @@ sparse and banded.
 
 | variant | what it is |
 |---|---|
-| `casadi` | the PR's `chain.py`, unchanged: CasADi compiled to C, with the PR's own Rodas5P and block LU |
+| `casadi` | the PR's `chain.py`, unchanged: CasADi compiled to C, with the PR's own Rodas5P and block LU (the package compiles only the kernels in use, see [vendor/README.md](vendor/README.md)) |
 | `julia_kernel` | the PR's `chain.jl`, unchanged: a hand-written kernel, ForwardDiff, KLU and the same Rodas5P |
 | `julia_kernel_block` | the same, with the block LU in place of KLU and the states read without bounds checks (`bin/bench.py` changes a copy; see [Block LU](#block-lu)) |
 | `julia_kernel_fbdf`, `julia_kernel_fbdf_block` | `julia_kernel/chain_julia_kernel.jl`: the same kernel, Jacobian and state reading, with FBDF from OrdinaryDiffEq in place of its own Rodas5P, with KLU or the block LU (see [Julia kernel with FBDF](#julia-kernel-with-fbdf)) |
@@ -68,7 +68,9 @@ The six variants of the plot were run in three rounds, interleaved, N = 5 to 128
 (`bin/bench --fresh`, the default sweep, on 21 December 2026), on Julia 1.14.0-rc1 (CasADi from
 Julia on 1.13.5). The plot and the tables below show the medians of the three; the full tables,
 with the smallest and largest of the three rounds next to each median, are in
-[docs/six-variants/table.md](docs/six-variants/table.md). This sweep ran with the 30 s cap on
+[docs/six-variants/table.md](docs/six-variants/table.md). The `casadi` rows were re-run in three
+rounds the same day, after the vendored `symawe_casadi` was changed to compile only the kernels a
+model uses, and replace those of the first run. This sweep ran with the 30 s cap on
 build and first solve (`COMPILE_TIMEOUT`), so MTK without a generated Jacobian stopped at
 N = 1280; its numbers there are from the earlier three-round sweep of the first five variants
 ([docs/three-rounds/](docs/three-rounds/table.md), run without that cap), whose flight times
@@ -122,13 +124,13 @@ so their compile costs are with the cache on (in [docs/julia-1.14/](docs/julia-1
 
 | N | states | CasADi [s] | Julia kernel, block LU [s] | Julia kernel, FBDF, block LU [s] | CasADi from Julia, FBDF, block LU [s] | MTK, FBDF, no generated Jacobian, block LU [s] | Array kernel, DNordsieckBDF, block LU [s] |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 20 | 120 | 0.0112 | 0.00977 | 0.00461 | 0.00490 | 0.00451 | 0.00561 |
-| 80 | 480 | 0.0404 | 0.0373 | 0.0161 | 0.0171 | 0.0161 | 0.0186 |
-| 320 | 1,920 | 0.118 | 0.108 | 0.0577 | 0.0628 | 0.0631 | 0.0602 |
-| 1280 | 7,680 | 0.453 | 0.427 | 0.271 | 0.302 | 0.320 (earlier sweep) | 0.260 |
+| 20 | 120 | 0.0113 | 0.00977 | 0.00461 | 0.00490 | 0.00451 | 0.00561 |
+| 80 | 480 | 0.0412 | 0.0373 | 0.0161 | 0.0171 | 0.0161 | 0.0186 |
+| 320 | 1,920 | 0.119 | 0.108 | 0.0577 | 0.0628 | 0.0631 | 0.0602 |
+| 1280 | 7,680 | 0.457 | 0.427 | 0.271 | 0.302 | 0.320 (earlier sweep) | 0.260 |
 | 2560 (one round) | 15,360 | 0.852 | 0.771 | 0.554 | 0.621 | 0.631 | – |
 
-From N = 20 on, the three rounds of each flight time lie within 2 % of each other for 18 of the 23
+From N = 20 on, the three rounds of each flight time lie within 2 % of each other for 17 of the 23
 values and within 4.1 % for all but one, the Julia kernel with the block LU at N = 1280 (8.8 %;
 see [Caveats](#caveats)).
 
@@ -136,17 +138,19 @@ see [Caveats](#caveats)).
 
 | N | CasADi [s] | Julia kernel, block LU [s] | Julia kernel, FBDF, block LU [s] | CasADi from Julia, FBDF, block LU [s] | MTK, FBDF, no generated Jacobian, block LU [s] | Array kernel, DNordsieckBDF, block LU [s] |
 |---:|---:|---:|---:|---:|---:|---:|
-| 20 | 7.6 | 2.0 | 2.9 | 4.4 | 5.3 | 2.8 |
-| 80 | 7.6 | 2.0 | 2.9 | 4.5 | 6.0 | 2.8 |
-| 320 | 7.7 | 2.1 | 3.0 | 4.5 | 9.7 | 3.0 |
-| 1280 | 8.1 | 2.4 | 3.2 | 4.8 | > 30 (cap); 46.7 in the earlier sweep | 3.6 |
-| 2560 (one round) | 8.9 | 2.8 | 3.6 | 5.2 | 212 | – |
+| 20 | 0.91 | 2.0 | 2.9 | 4.4 | 5.3 | 2.8 |
+| 80 | 0.94 | 2.0 | 2.9 | 4.5 | 6.0 | 2.8 |
+| 320 | 1.0 | 2.1 | 3.0 | 4.5 | 9.7 | 3.0 |
+| 1280 | 1.4 | 2.4 | 3.2 | 4.8 | > 30 (cap); 46.7 in the earlier sweep | 3.6 |
+| 2560 (one round) | 8.9 (all kernels) | 2.8 | 3.6 | 5.2 | 212 | – |
 
-CasADi's build is nearly all compiling C. In this sweep `symawe_casadi` compiled the 26 kernels of
-its kite model with the chain's one link kernel, all on the one core the run is pinned to. The
-vendored copy has since been changed to compile only the kernels a model uses, which brings the
-chain's cold build down to 0.9 s, with the same steps and tip; CasADi from Julia already compiles
-only the link kernel.
+CasADi's build is nearly all compiling C: the link kernel, its Jacobian and the PR's driver,
+0.9 s. The PR's `symawe_casadi` compiled the 26 kernels of its kite model as well, which none of
+the chain uses, and took 7.6–8.1 s (in the first run of this sweep and in
+[docs/three-rounds/](docs/three-rounds/table.md), 8.9 s at N = 2560); the vendored copy now
+compiles only the kernels a model uses (see [vendor/README.md](vendor/README.md)), with the same
+steps and tip. CasADi from Julia compiles only the link kernel too, but takes 1.5 s for its build
+and 3 s for its first solve, which compiles the OrdinaryDiffEq code.
 
 **Build + first solve with warm caches** (in seconds; round 3 of the same sweep, when each variant
 had run at the same N twice before, so CasADi's kernel cache and Julia 1.14's code cache hold its
@@ -185,7 +189,7 @@ MTK generates and compiles new code for the new model.
 ### What it shows
 
 - **The array kernel in an MTK wrapper is the fastest at N = 1280.** With `DNordsieckBDF` and the
-  block LU it flies in 0.260 s, against 0.271 s for the Julia kernel with FBDF and 0.453 s for the
+  block LU it flies in 0.260 s, against 0.271 s for the Julia kernel with FBDF and 0.457 s for the
   PR's CasADi. It takes more steps than FBDF (1624 against 1345) but each is cheaper (160 against
   202 µs). At N = 320 it is 4 % slower than the Julia kernel with FBDF, at N = 20 and 80 16–22 % slower. It compiles in 2.8–3.6 s, nearly flat in
   N, since MTK generates no Jacobian for it (see
@@ -219,8 +223,9 @@ MTK generates and compiles new code for the new model.
   22–39 % per step and is switched off here (see [LinearSolve workaround](#linearsolve-workaround)).
   With KLU, FBDF is faster than Rodas5P on MTK (by 1.7 times at N = 320): its steps are cheaper
   (102 against 335 µs) though it takes more of them (1216 against 629).
-- **Compile cost is the largest difference, and it is MTK's.** CasADi costs 8–9 s at every N,
-  CasADi from Julia 4–5 s and the Julia kernel 2–3 s, all nearly flat in N. MTK grows faster than
+- **Compile cost is the largest difference, and it is MTK's.** CasADi costs 0.9–1.4 s once it
+  compiles only the kernels in use (8–9 s with all the PR's kernels), CasADi from Julia 4–5 s and
+  the Julia kernel 2–3 s, all nearly flat in N. MTK grows faster than
   N. With the generated Jacobian it took 16 s at N = 20 and 164 s at N = 320 on Julia 1.13.5
   (86–90 s at N = 320 on Julia 1.14), and more than the 30 minute cap at N = 1280 on both, nearly all of it compiling the Jacobian in the first
   solve; reported as [ModelingToolkit.jl#5581](https://github.com/SciML/ModelingToolkit.jl/issues/5581).
@@ -755,9 +760,9 @@ With the default `SADDLE_REST=prestretch` (rest lengths 0.98 times the start len
 ### Caveats
 
 - **Three rounds for the main results, one for the rest.** The six variants of the plot ran in
-  three interleaved rounds on Julia 1.14.0-rc1 (load average 1.0–3.5 on a 32-thread machine;
-  the load includes CasADi's parallel C compiles, which run on the run's one pinned core and do
-  not overlap the other runs). In that sweep, one round of the Julia kernel with the block LU at
+  three interleaved rounds on Julia 1.14.0-rc1 (load average 0.2–3.5 on a 32-thread machine;
+  the load included CasADi's parallel C compiles, which ran on the run's one pinned core and did
+  not overlap the other runs; the re-run of `casadi` compiles one file at a time there). In that sweep, one round of the Julia kernel with the block LU at
   N = 1280 was 8.8 % slower than the other two, which the median leaves out. The rest of this
   item is about the earlier five-variant sweep.
   Each time per step is already the minimum of 20 repeats within a run; between the rounds the
