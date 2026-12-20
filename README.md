@@ -481,33 +481,35 @@ The sizes are those of the generated code as text.
 ### MTK without a generated Jacobian
 
 With `jac = false` (and still `sparse = true`, so MTK passes the sparsity pattern), MTK generates
-only the right-hand side, and the solver has to compute the Jacobian itself. Julia 1.14, FBDF, KLU
-with the LinearSolve workaround, one round each; the first two rows with Julia 1.14's code cache on,
-the last two with it off:
+only the right-hand side, and the solver has to compute the Jacobian itself. FBDF, KLU with the
+LinearSolve workaround. The first two rows are one run each on Julia 1.14.0-beta2 with its code
+cache on. In the last two, N = 1280 is from the three-round sweep of [Block LU](#block-lu) on Julia
+1.14.0-rc1 (build and first solve from round 1, with an empty code cache; µs per step and flight
+time the medians), and N = 640 one round on 1.14.0-beta2 with the cache off:
 
 | N = 640 / N = 1280 | build [s] | first solve [s] | µs per step | flight time [s] |
 |---|---:|---:|---:|---:|
 | generated Jacobian (`jac = true`) | 16.1 / – | 40.1 / > 1800 in total | 221 / – | 0.31 / timeout |
 | ForwardDiff, sparse with colouring | 5.5 / 10.2 | 42.8 / 206 | 233 / 456 | 0.32 / 0.61 |
-| finite differences (`mtk_fbdf_fd`) | 7.0 / 11.8 | 8.7 / 35.6 | 223 / 439 | 0.32 / 0.62 |
-| finite differences, block LU (`mtk_fbdf_fd_block`) | 6.6 / 11.7 | 9.2 / 37.6 | 116 / 234 | 0.16 / 0.33 |
+| finite differences (`mtk_fbdf_fd`) | 7.0 / 11.8 | 8.7 / 35.7 | 223 / 445 | 0.32 / 0.59 |
+| finite differences, block LU (`mtk_fbdf_fd_block`) | 6.6 / 11.9 | 9.2 / 36.2 | 116 / 242 | 0.16 / 0.32 |
 
 - **Compiling the generated code for dual numbers costs as much as the generated Jacobian.**
   ForwardDiff calls the right-hand side with dual numbers, so its 6 MB of generated code (at
   N = 640) is compiled a second time, for those. With finite differences it is only compiled for
   `Float64`: MTK compiles in 47 s in total at N = 1280 with the cache off, where it took more than
-  30 minutes with the generated Jacobian. It still grows faster than N: 10 s at N = 320, 200 s at
+  30 minutes with the generated Jacobian. It still grows faster than N: 9 s at N = 320, 200 s at
   N = 2560, most of it in the first solve (176 s), so compiling the generated right-hand side
   alone becomes the cost. `mtk_fbdf_fd` was run for all N (see
   [docs/julia-1.14/](docs/julia-1.14/table.md)).
 - **The steady state hardly changes.** FBDF needs only 20–60 Jacobians per flight, so the way they
-  are computed hardly matters: 439 µs per step at N = 1280 (0.615 s of flight time), against
-  443 µs for CasADi from Julia with KLU and 774 µs for the PR's CasADi. The tips agree with the
+  are computed hardly matters: 445 µs per step at N = 1280 (0.593 s of flight time), against
+  445 µs for CasADi from Julia with KLU and 767 µs for the PR's CasADi. The tips agree with the
   other variants to about 1e-6, the tolerance.
 - **With the block LU, MTK is faster than the PR's CasADi at every N.** In place of KLU, it costs
-  234 µs per step at N = 1280 (0.327 s of flight time, against 0.457 s for the PR's CasADi), and
-  compiles in 49.3 s, about the same as with KLU (47.4 s). Only CasADi from Julia with FBDF and the
-  block LU is faster (0.308 s). At N = 2560 the two are close (0.631 and 0.621 s, against 0.852 s).
+  242 µs per step at N = 1280 (0.319 s of flight time, against 0.453 s for the PR's CasADi), and
+  compiles in 48.2 s, about the same as with KLU (47.4 s). Only CasADi from Julia with FBDF and the
+  block LU (0.306 s) and the Julia kernel with FBDF and the block LU (0.272 s) are faster. At N = 2560 the two are close (0.631 and 0.621 s, against 0.852 s).
 - **The colouring works.** Each finite-difference Jacobian costs about 19 calls of the
   right-hand side (18 colours plus the base point), at N = 20 as at N = 80, counted with a
   wrapper around the right-hand side. The solver statistics claim 6N + 1 calls per Jacobian
