@@ -4,10 +4,11 @@
     .venv/bin/python bin/bench.py            # N = 5 20 80 320 1280, 3 rounds
     N="5 20" ROUNDS=1 .venv/bin/python bin/bench.py
 
-Default variants (those of the plot): casadi (vendored chain.py), julia_kernel_block (vendored
+Default variants (those of the plot, and mtk_array): casadi (vendored chain.py), julia_kernel_block (vendored
 chain.jl with the block LU in place of KLU), julia_kernel_fbdf_block (the Julia kernel with FBDF and
 the block LU, julia_kernel/chain_julia_kernel.jl), casadi_jl_fbdf_block (CasADi from Julia, FBDF,
-block LU) and mtk_fbdf_fd_block (MTK, FBDF, no generated Jacobian, block LU, mtk/chain_mtk.jl).
+block LU), mtk_fbdf_fd_block (MTK, FBDF, no generated Jacobian, block LU, mtk/chain_mtk.jl) and
+mtk_array (see below).
 
 Others, when named in VARIANTS: julia_kernel (with KLU), mtk_rodas5p and mtk_fbdf (generated
 Jacobian, KLU), mtk_rodas5p_block and mtk_fbdf_block (generated Jacobian, block LU), mtk_fbdf_fd
@@ -29,7 +30,7 @@ column is the grid size, their tip columns the position of the probe node. Each
 run is pinned to one core, one thread. Rows are appended to output/results/results.csv as they finish,
 so an interrupted sweep keeps what it has.
 
-Also optional: mtk_array (block LU) and mtk_array_klu
+Also: mtk_array (block LU, in the default set) and mtk_array_klu (optional)
 (mtk/chain_mtk_array.jl): a hand-written Julia kernel inside an MTK wrapper, its sparse Jacobian
 from ForwardDiff, solved as a DAE with DNordsieckBDF and the block LU or KLU. MTK generates neither the
 equations' derivatives nor the Jacobian here, so these are not comparable with the other mtk_* variants.
@@ -38,7 +39,7 @@ Environment: N, GRID (grid sizes of the saddle variants, default "4 10 20 40"), 
 (default 2), COMPILE_TIMEOUT (seconds, default 30: a run is stopped if it has not finished its
 build and first solve by then, counted from its start, so with Julia's start-up and package
 loading), TIMEOUT (seconds, default 3600, for the whole run), TOL (default 1e-6, passed to the MTK, casadi_jl,
-julia_kernel_<solver> and saddle variants only), VARIANTS (default the five above, space
+julia_kernel_<solver> and saddle variants only), VARIANTS (default the six above, space
 separated), JULIA_OBJCACHE (set it to 0 to turn Julia 1.14's on-disk cache of compiled code off;
 by default it is on, cold in round 1 and warm after, as casadi's kernel cache), JULIA_CHANNEL
 (juliaup channel of the Julia variants, default 1.14+opt) and CASADI_JL_CHANNEL (that of the
@@ -73,7 +74,7 @@ CORE = os.environ.get("CORE", "2")
 TIMEOUT = float(os.environ.get("TIMEOUT", "3600"))
 COMPILE_TIMEOUT = float(os.environ.get("COMPILE_TIMEOUT", "30"))
 VARIANTS = os.environ.get("VARIANTS", "casadi julia_kernel_block julia_kernel_fbdf_block "
-                          "casadi_jl_fbdf_block mtk_fbdf_fd_block").split()
+                          "casadi_jl_fbdf_block mtk_fbdf_fd_block mtk_array").split()
 JULIA = ("julia", "+" + os.environ.get("JULIA_CHANNEL", "1.14+opt"))
 JULIA_CASADI = ("julia", "+" + os.environ.get("CASADI_JL_CHANNEL", "1.13"))
 

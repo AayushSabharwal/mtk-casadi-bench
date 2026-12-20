@@ -777,7 +777,7 @@ julia +1.13 --project=casadi_jl -e 'using Pkg; Pkg.instantiate()'   # CasADiNati
 julia --project=julia_kernel -e 'using Pkg; Pkg.instantiate()'
 
 bin/bench --help               # options and settings
-ROUNDS=1 bin/bench --fresh     # the five variants of the plot (output/results/results.csv), with live progress
+ROUNDS=1 bin/bench --fresh     # the five variants of the plot and mtk_array (output/results/results.csv), with live progress
 ROUNDS=1 VARIANTS="julia_kernel mtk_rodas5p mtk_fbdf" bin/bench   # add the KLU ones with a generated Jacobian
 ROUNDS=1 VARIANTS="casadi_jl_rodas5p casadi_jl_fbdf casadi_jl_rodas5p_block" bin/bench   # the other casadi_jl variants
 ROUNDS=1 N="5 20 80 320" VARIANTS="mtk_rodas5p_block mtk_fbdf_block" bin/bench   # the MTK block-LU ones
@@ -798,13 +798,13 @@ result, each with the run count and the elapsed time:
 [1/2 0:00:07] round 1 N=5     casadi_jl_rodas5p ok           6.4 us/step  build    1.54 s  first    2.58 s  load 0.2
 ```
 
-The default sweep runs the five variants of the plot: `casadi`, `julia_kernel_block`,
-`julia_kernel_fbdf_block`, `casadi_jl_fbdf_block` and `mtk_fbdf_fd_block`. The Julia variants run on
+The default sweep runs the five variants of the plot, `casadi`, `julia_kernel_block`,
+`julia_kernel_fbdf_block`, `casadi_jl_fbdf_block` and `mtk_fbdf_fd_block`, and `mtk_array`. The Julia variants run on
 `julia +1.14+opt`, except the `casadi_jl_*` ones, which need Julia 1.13 and run on `julia +1.13`
 (`JULIA_CHANNEL` and `CASADI_JL_CHANNEL` change them). Without
 `--fresh`, the rows of later sweeps are appended to the existing `output/results/results.csv`. `scripts/table.py`
 shows every variant that is in the CSV, so it then gives all fifteen side by side. The plot shows
-five of them (set in `ALL_VARIANTS` in `scripts/table.py`); the others are in the tables only.
+six of them (set in `ALL_VARIANTS` in `scripts/table.py`); the others are in the tables only.
 
 Each variant can also be run on its own, for example
 `julia --project=mtk mtk/chain_mtk.jl 20 fbdf` (or `fbdf_fd`, `fbdf_block`) or

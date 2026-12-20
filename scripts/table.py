@@ -37,7 +37,7 @@ OUT = SOURCE.parent
 
 # categorical colours from the reference palette (the eight validated together), plus a marker each
 # as a second encoding. Only the variants that appear in the CSV are shown, in this order. Variants
-# without a colour (None) are in the tables but not in the plot, which shows five.
+# without a colour (None) are in the tables but not in the plot, which shows six.
 ALL_VARIANTS = [
     ("casadi", "CasADi (C kernels)", "#257de0", "o"),
     ("julia_kernel", "Julia kernel (ForwardDiff + KLU)", None, None),
@@ -54,7 +54,7 @@ ALL_VARIANTS = [
     ("mtk_fbdf_block", "MTK, FBDF, block LU", None, None),
     ("mtk_fbdf_fd", "MTK, FBDF, finite-difference Jacobian", None, None),
     ("mtk_fbdf_fd_block", "MTK, FBDF, finite-difference Jacobian, block LU", "#8e5bd8", "D"),
-    ("mtk_array", "Array kernel in MTK wrapper, DNordsieckBDF, block LU", None, None),
+    ("mtk_array", "Array kernel in MTK wrapper, DNordsieckBDF, block LU", "#008a17", "p"),
     ("mtk_array_klu", "Array kernel in MTK wrapper, DNordsieckBDF, KLU", None, None),
 ]
 VARIANTS = ALL_VARIANTS
