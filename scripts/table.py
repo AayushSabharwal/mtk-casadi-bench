@@ -5,7 +5,8 @@
 
 Needs matplotlib: .venv/bin/pip install matplotlib (or the package's `figures` extra).
 
-Several rounds of the same (N, variant) are reduced to their median. The compile cost is the
+Several rounds of the same (N, variant) are reduced to their median; a min–max column next to each
+variant gives the smallest and largest of them, where there is more than one. The compile cost is the
 build plus the first solve; only rows with an empty cache count (cache = cold: casadi's kernel
 cache, Julia 1.14's code cache; n/a for Julia 1.13), since that is the cost of the first run. A run that hit the time cap has no breakdown: its compile
 cost is shown as a lower bound ">1800 s" and it has no steady-state numbers.
@@ -96,12 +97,29 @@ def fmt(value, digits=3):
     return "–" if value is None else f"{value:.{digits}g}"
 
 
+def value_range(data, variant, n, metric, digits=3):
+    """"min … max" of the rounds, or "" with fewer than two."""
+    values = data.get((variant, n), {}).get(metric) or []
+    if len(values) < 2:
+        return ""
+    return f"{fmt(min(values), digits)} … {fmt(max(values), digits)}"
+
+
 def table(data, timeouts, ns, title, metric, digits=3, bound=False):
-    lines = [f"### {title}", "", "| N | states | " + " | ".join(v[1] for v in VARIANTS) + " |",
-             "|---:|---:|" + "---:|" * len(VARIANTS)]
+    # a min–max column next to each variant, when any of its cells has more than one round
+    ranged = [any(len(data.get((variant, n), {}).get(metric) or []) > 1 for n in ns)
+              for variant, *_ in VARIANTS]
+    header, align = ["N", "states"], ["---:", "---:"]
+    for (variant, label, *_), has_range in zip(VARIANTS, ranged):
+        header.append(label)
+        align.append("---:")
+        if has_range:
+            header.append("min–max")
+            align.append("---:")
+    lines = [f"### {title}", "", "| " + " | ".join(header) + " |", "|" + "|".join(align) + "|"]
     for n in ns:
         cells = []
-        for variant, *_ in VARIANTS:
+        for (variant, *_), has_range in zip(VARIANTS, ranged):
             value = median(data, variant, n, metric)
             if value is None and bound and (variant, n) in timeouts:
                 cells.append(f">{timeouts[(variant, n)]:.0f} (timeout)")
@@ -109,6 +127,8 @@ def table(data, timeouts, ns, title, metric, digits=3, bound=False):
                 cells.append("timeout")
             else:
                 cells.append(fmt(value, digits))
+            if has_range:
+                cells.append(value_range(data, variant, n, metric, digits))
         lines.append(f"| {n} | {6 * n:,} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -118,7 +138,8 @@ def write_table(rows, data, timeouts, ns):
     loads = [row["load1"] for row in rows if row["load1"] is not None]
     text = [
         "# Results", "",
-        f"{len(rounds)} round(s); medians over rounds. Machine load average at the start of a run: "
+        f"{len(rounds)} round(s); medians over rounds, and their smallest and largest value in the "
+        "min–max column next to each variant where there is more than one. Machine load average at the start of a run: "
         f"{min(loads):.1f}–{max(loads):.1f}. One core and one thread per run, tolerance 1e-6.", "",
         "N is the number of point masses in the chain (6N states). A timeout is a run that took "
         "longer than the cap in total, so it has no steady-state numbers.", "",
