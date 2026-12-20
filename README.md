@@ -34,6 +34,7 @@ sparse and banded.
 | `mtk_rodas5p_block`, `mtk_fbdf_block` | the MTK model with the same block LU in place of KLU |
 | `mtk_fbdf_fd` | the MTK model without a generated Jacobian (`jac = false`): FBDF computes it by sparse finite differences on MTK's sparsity pattern, with KLU (see [MTK without a generated Jacobian](#mtk-without-a-generated-jacobian)) |
 | `mtk_fbdf_fd_block` | the same, with the block LU in place of KLU |
+| `array_kernel_dnordsieck_block`, `array_kernel_dnordsieck_klu` | a hand-written Julia kernel inside an MTK wrapper, its sparse Jacobian from ForwardDiff, as a DAE with `DNordsieckBDF`, and block LU or KLU (see [Array kernel in an MTK wrapper](#array-kernel-in-an-mtk-wrapper)); not comparable with the `mtk_*` rows |
 
 All runs use one core and one thread, and each run is a separate process.
 
@@ -45,6 +46,21 @@ on 1.14.0-beta2 ([docs/julia-1.14/](docs/julia-1.14/table.md)) the steady state 
 104 against 102 µs per step for MTK with FBDF at N = 320, with the same steps), the Julia kernel
 compiles slightly faster (1.7–3.1 against 2.3–3.1 s) and MTK with the generated Jacobian about
 1.8 times faster (87 against 158 s with FBDF at N = 320, code cache off).
+
+### Array kernel in an MTK wrapper
+
+`mtk/chain_mtk_array.jl` (from [PR #1](https://github.com/ufechner7/mtk-casadi-bench/pull/1))
+writes the chain as a DAE and solves it with `DNordsieckBDF`:
+
+    julia --project=mtk mtk/chain_mtk_array.jl [masses] [block|klu] [kernel|slices]
+
+In the default `kernel` form MTK gets two array equations; the acceleration is a registered
+Julia function that walks the links once, and MTK does not see inside it. The `slices` form
+writes the force balance as symbolic broadcasts over shifted slices instead, kept as array
+equations by `complete`. In both forms each link's Jacobian comes from ForwardDiff and is
+added into a nearest-neighbour pattern built from the chain topology. MTK generates no Jacobian,
+so these runs do not measure what the `mtk_*` variants measure, and their compile time does not
+grow with N. The variants are not in the tables below yet.
 
 ## Results
 
@@ -753,8 +769,8 @@ With the default `SADDLE_REST=prestretch` (rest lengths 0.98 times the start len
 ## Running it
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e vendor/symawe-casadi matplotlib
+uv venv .venv   # or: python3 -m venv .venv
+uv pip install --python .venv/bin/python -e vendor/symawe-casadi matplotlib   # or: .venv/bin/pip install ...
 julia --project=mtk -e 'using Pkg; Pkg.instantiate()'
 julia --project=vendor/symawe-casadi/scripts/kernel_mwe -e 'using Pkg; Pkg.instantiate()'
 julia +1.13 --project=casadi_jl -e 'using Pkg; Pkg.instantiate()'   # CasADiNative.jl: Julia 1.10–1.13 only
@@ -834,7 +850,7 @@ THREADED_RHS=1 taskset -c 2,4,6,8 julia -t 4 --project=julia_kernel_threaded \
 
 ```
 PLAN.md                          the plan this repo followed
-mtk/chain_mtk.jl                 the MTK chain (Project.toml and Manifest.toml pin the versions)
+mtk/chain_mtk.jl                 the MTK chain (Project.toml and Manifest-v1.14.toml.default pin the versions)
 casadi_jl/chain_julia_casadi.jl  the chain with CasADi's native Julia bindings (Julia 1.13)
 julia_kernel/chain_julia_kernel.jl  the PR's Julia kernel with OrdinaryDiffEq's solvers
 julia_kernel_threaded/chain_julia_kernel_threaded.jl  the same, with a multithreaded right-hand side and block LU

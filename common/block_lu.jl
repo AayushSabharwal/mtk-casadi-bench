@@ -13,15 +13,30 @@ struct BlockLU <: LinearSolve.AbstractFactorization
     nodes::Matrix{Int}
 end
 
+mutable struct BlockLUCache
+    factors::BlockFactors
+    colptr::Vector{Int}
+    rowval::Vector{Int}
+end
+
+BlockLUCache(A::SparseMatrixCSC, nodes) =
+    BlockLUCache(BlockFactors(A, nodes), copy(A.colptr), copy(rowvals(A)))
+
 LinearSolve.init_cacheval(alg::BlockLU, A::SparseMatrixCSC, b, u, Pl, Pr, maxiters::Int, abstol,
                           reltol, verbose::Union{Bool, LinearVerbosity},
-                          assumptions::OperatorAssumptions) = BlockFactors(A, alg.nodes)
+                          assumptions::OperatorAssumptions) = BlockLUCache(A, alg.nodes)
 
 function SciMLBase.solve!(cache::LinearSolve.LinearCache, alg::BlockLU; kwargs...)
+    plan = cache.cacheval
     if cache.isfresh  # a new matrix: factor it once, then solve with the factors until the next
-        factor!(cache.cacheval, cache.A)
+        A = cache.A
+        # Sparse DAE iteration-matrix assembly can drop stored zeros.
+        if plan.colptr != A.colptr || plan.rowval != rowvals(A)
+            plan = cache.cacheval = BlockLUCache(A, alg.nodes)
+        end
+        factor!(plan.factors, A)
         cache.isfresh = false
     end
-    solve_factored!(cache.u, cache.cacheval, cache.b)
+    solve_factored!(cache.u, plan.factors, cache.b)
     return SciMLBase.build_linear_solution(alg, cache.u, nothing, cache)
 end

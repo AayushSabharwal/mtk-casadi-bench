@@ -1,0 +1,248 @@
+# The chain of mtk/chain_mtk.jl as a DAE, solved with DNordsieckBDF and the block LU or KLU.
+#
+#     julia --project=mtk mtk/chain_mtk_array.jl [masses] [block|klu] [kernel|slices]
+#
+# This is a hand-written Julia kernel inside an MTK wrapper, with a sparse ForwardDiff Jacobian:
+# - kernel (the default): MTK gets two array equations, D(position) ~ velocity and
+#   D(velocity) ~ acceleration(position, velocity), where acceleration is a registered Julia
+#   function that walks the links once. MTK does not see inside it.
+# - slices: the force balance as symbolic broadcasts over shifted slices of the link forces, kept
+#   as array equations by complete (no scalarisation). Used as a reference in the tests.
+# In both forms the Jacobian is pull_jacobian below, the ForwardDiff Jacobian of one link's pull,
+# assembled into a nearest-neighbour pattern built from the chain topology; MTK generates no
+# Jacobian. So these runs do not measure MTK's symbolic Jacobian generation, as the mtk_*
+# variants of mtk/chain_mtk.jl do.
+
+using LinearAlgebra: dot, norm
+using ForwardDiff
+using SparseArrays: sparse, nonzeros, rowvals, nzrange
+using StaticArrays: SVector
+using ModelingToolkit, OrdinaryDiffEqBDF, KLU
+using ModelingToolkit: t_nounits as t, D_nounits as D
+using ModelingToolkit.Symbolics: @register_array_symbolic
+include(joinpath(@__DIR__, "..", "common", "block_lu.jl"))
+
+const REST, STIFFNESS, DAMPING, MASS = 1.0, 1.0e4, 50.0, 0.1
+const GRAVITY = -9.81
+const FLIGHT = (0.0, 5.0)
+
+function chain_array_system(n)
+    n >= 1 || throw(ArgumentError("the chain must have at least one mass"))
+    @variables x(t)[1:n] y(t)[1:n] z(t)[1:n] vx(t)[1:n] vy(t)[1:n] vz(t)[1:n]
+    r = (x, y, z)
+    v = (vx, vy, vz)
+    a = (0.0, 0.0, GRAVITY)
+    len = sqrt(sum(q[1]^2 for q in r))
+    rate = sum(q[1] * w[1] for (q, w) in zip(r, v)) / len
+    anchor = map(q -> (STIFFNESS * (len - REST) + DAMPING * rate) * q[1] / (len * MASS), r)
+    eqs = Equation[D(q) ~ w for (q, w) in zip(r, v)]
+    if n == 1
+        append!(eqs, (D(w[1]) ~ g - p for (w, g, p) in zip(v, a, anchor)))
+    else
+        dx = map(q -> q[2:n] .- q[1:(n - 1)], r)
+        dv = map(w -> w[2:n] .- w[1:(n - 1)], v)
+        lengths = sqrt.(dx[1] .^ 2 .+ dx[2] .^ 2 .+ dx[3] .^ 2)
+        rates = (dv[1] .* dx[1] .+ dv[2] .* dx[2] .+ dv[3] .* dx[3]) ./ lengths
+        forces = (STIFFNESS .* (lengths .- REST) .+ DAMPING .* rates) ./ (MASS .* lengths)
+        pull = map(q -> forces .* q, dx)
+        for (w, g, p, link) in zip(v, a, anchor, pull)
+            push!(eqs, D(w[1]) ~ g - p + link[1])
+            if n > 2
+                push!(eqs, D(w[2:(n - 1)]) ~ g .- link[1:(n - 2)] .+ link[2:(n - 1)])
+            end
+            push!(eqs, D(w[n]) ~ g - link[n - 1])
+        end
+    end
+    # Residual rows and unknowns use the same order, so dF/d(du) = -I.
+    @named chain = System(eqs, t, collect(Iterators.flatten((r..., v...))), [])
+    return complete(chain)
+end
+
+function link_geometry(delta, velocity)
+    length = norm(delta)
+    unit = delta / length
+    rate = dot(velocity, unit)
+    tension = STIFFNESS * (length - REST) + DAMPING * rate
+    return length, unit, tension
+end
+
+function acceleration(position, velocity)
+    n = size(position, 1)
+    result = similar(position)
+    prev_pos = prev_vel = zero(SVector{3, eltype(result)})
+    prev_pull = zero(prev_pos)
+    @inbounds for k in 1:n
+        pos = SVector(position[k, 1], position[k, 2], position[k, 3])
+        vel = SVector(velocity[k, 1], velocity[k, 2], velocity[k, 3])
+        _, unit, tension = link_geometry(pos - prev_pos, vel - prev_vel)
+        pull = (tension / MASS) * unit
+        if k > 1
+            acc = pull - prev_pull
+            result[k - 1, 1], result[k - 1, 2], result[k - 1, 3] = acc[1], acc[2], acc[3] + GRAVITY
+        end
+        prev_pos, prev_vel, prev_pull = pos, vel, pull
+    end
+    @inbounds result[n, 1], result[n, 2], result[n, 3] = -prev_pull[1], -prev_pull[2], GRAVITY - prev_pull[3]
+    return result
+end
+
+@register_array_symbolic acceleration(position::AbstractMatrix, velocity::AbstractMatrix) begin
+    size = size(position)
+    eltype = promote_type(eltype(position), eltype(velocity))
+    ndims = 2
+end
+
+function chain_kernel_system(n)
+    n >= 1 || throw(ArgumentError("the chain must have at least one mass"))
+    @variables position(t)[1:n, 1:3] velocity(t)[1:n, 1:3]
+    eqs = [D(position) ~ velocity, D(velocity) ~ acceleration(position, velocity)]
+    @named chain = System(eqs, t, [position, velocity], [])
+    return complete(chain)
+end
+
+function chain_pattern(nodes)
+    n = size(nodes, 2)
+    rows = collect(1:6n)
+    cols = copy(rows)
+    for k in 1:n
+        for axis in 1:3
+            push!(rows, nodes[axis, k])
+            push!(cols, nodes[axis + 3, k])
+        end
+        for j in max(1, k - 1):min(n, k + 1), col in nodes[:, j], row in nodes[4:6, k]
+            push!(rows, row)
+            push!(cols, col)
+        end
+    end
+    pattern = sparse(rows, cols, 0.0, 6n, 6n)
+    slot(row, col) = pattern.colptr[col] - 1 + searchsortedfirst(
+        view(rowvals(pattern), nzrange(pattern, col)), row
+    )
+    diagonal = slot.(1:6n, 1:6n)
+    kinematic = [slot(nodes[d, k], nodes[d + 3, k]) for d in 1:3, k in 1:n]
+    # The four 3×6 blocks of a link's contribution, omitting the fixed anchor.
+    slots = zeros(Int, 3, 6, 2, 2, n)
+    for k in 1:n, (si, i) in enumerate((k - 1, k)), (sj, j) in enumerate((k - 1, k))
+        min(i, j) == 0 && continue
+        for row in 1:3, col in 1:6
+            slots[row, col, si, sj, k] = slot(nodes[row + 3, i], nodes[col, j])
+        end
+    end
+    return pattern, ChainJacobian(diagonal, kinematic, slots)
+end
+
+struct ChainJacobian
+    diagonal::Vector{Int}
+    kinematic::Matrix{Int}
+    slots::Array{Int, 5}
+end
+
+# The pull of one link per unit mass, from its relative position and velocity (six inputs).
+@inline function link_pull(inputs)
+    _, unit, tension = link_geometry(inputs[SVector(1, 2, 3)], inputs[SVector(4, 5, 6)])
+    return (tension / MASS) * unit
+end
+
+# The 3×6 Jacobian of link_pull with respect to the relative position and velocity, by ForwardDiff.
+@inline pull_jacobian(delta, velocity) = ForwardDiff.jacobian(link_pull, vcat(delta, velocity))
+
+@inline function components(u, n, k, offset)
+    return @inbounds SVector(u[k + offset], u[k + offset + n], u[k + offset + 2n])
+end
+
+function (jac::ChainJacobian)(J, du, u, p, gamma, t)
+    n = size(jac.slots, 5)
+    values = nonzeros(J)
+    fill!(values, 0.0)
+    @inbounds for slot in jac.diagonal
+        values[slot] = -gamma
+    end
+    @inbounds for slot in jac.kinematic
+        values[slot] = 1.0
+    end
+    pos = vel = zero(SVector{3, Float64})
+    @inbounds for k in 1:n
+        next_pos = components(u, n, k, 0)
+        next_vel = components(u, n, k, 3n)
+        block = pull_jacobian(next_pos - pos, next_vel - vel)
+        for col in 1:6, row in 1:3
+            value = block[row, col]
+            if k > 1
+                values[jac.slots[row, col, 1, 1, k]] -= value
+                values[jac.slots[row, col, 1, 2, k]] += value
+                values[jac.slots[row, col, 2, 1, k]] += value
+            end
+            values[jac.slots[row, col, 2, 2, k]] -= value
+        end
+        pos, vel = next_pos, next_vel
+    end
+    return nothing
+end
+
+function derivative_jacobian!(J, diagonal)
+    values = nonzeros(J)
+    fill!(values, 0.0)
+    @inbounds for slot in diagonal
+        values[slot] = -1.0
+    end
+    return nothing
+end
+
+function chain_array_problem(n; kernel = true)
+    sys = kernel ? chain_kernel_system(n) : chain_array_system(n)
+    nodes = [k + (field - 1) * n for field in 1:6, k in 1:n]
+    proto, jac = chain_pattern(nodes)
+    residual = DAEFunction{true}(sys)
+    jac_u = (J, du, u, p, t) -> jac(J, du, u, p, 0.0, t)
+    jac_du = (J, du, u, p, t) -> derivative_jacobian!(J, jac.diagonal)
+    f = DAEFunction{true}(residual.f; jac, jac_u, jac_du, jac_prototype = proto, sys, observed = residual.observed)
+    u0, du0 = zeros(6n), zeros(6n)
+    u0[1:n] .= REST .* (1:n)
+    du0[(5n + 1):6n] .= GRAVITY
+    p = ModelingToolkit.MTKParameters(sys, [])
+    return DAEProblem(f, du0, u0, FLIGHT, p; differential_vars = trues(6n)), nodes
+end
+
+function fly(prob, alg; tol = 1.0e-6, kwargs...)
+    return solve(prob, alg; abstol = tol, reltol = tol, dt = 1.0e-4, save_everystep = false, kwargs...)
+end
+
+function benchmark(n, backend, kernel; tol = 1.0e-6, repeats = 20)
+    build = @timed chain_array_problem(n; kernel)
+    prob, nodes = build.value
+    linsolve = backend == "block" ? BlockLU(nodes) :
+        backend == "klu" ? KLUFactorization() : error("linear solver must be block or klu")
+    alg = DNordsieckBDF(; linsolve)
+    first = @timed fly(prob, alg; tol)
+    sol = first.value
+    SciMLBase.successful_retcode(sol) || error("flight failed at t = $(sol.t[end]): $(sol.retcode)")
+    flight = minimum(@elapsed(fly(prob, alg; tol)) for _ in 1:repeats)
+    tip = sol.u[end][nodes[1:3, end]]
+    residual = similar(prob.u0)
+    f = prob.f
+    f(residual, prob.du0, prob.u0, prob.p, 0.0)
+    residual_bytes = @allocated f(residual, prob.du0, prob.u0, prob.p, 0.0)
+    residual_us = 1.0e6 * minimum(@elapsed(f(residual, prob.du0, prob.u0, prob.p, 0.0)) for _ in 1:20)
+    steps, rejected = sol.stats.naccept, sol.stats.nreject
+    println("$n masses (array_kernel_dnordsieck_$backend): $steps steps, $rejected rejected")
+    println("tip at t = 5 s: ", tip)
+    println("build ", round(build.time; digits = 6), " s, first solve ", round(first.time; digits = 6), " s")
+    println(round(1.0e6 * flight / steps; digits = 3), " us per step")
+    return println(
+        (;
+            n, backend, kernel, eqs = length(equations(prob.f.sys)), build = build.time,
+            build_compile = build.compile_time, first = first.time, first_compile = first.compile_time,
+            flight, steps = sol.stats.naccept, rejects = sol.stats.nreject, jac = sol.stats.njacs,
+            linear_solves = sol.stats.nsolve, residual_us, residual_bytes, tip,
+        )
+    )
+end
+
+if abspath(PROGRAM_FILE) == @__FILE__
+    n = isempty(ARGS) ? 20 : parse(Int, ARGS[1])
+    backend = length(ARGS) < 2 ? "block" : ARGS[2]
+    form = length(ARGS) < 3 ? "kernel" : ARGS[3]
+    form in ("kernel", "slices") || error("array form must be kernel or slices")
+    tol = parse(Float64, get(ENV, "TOL", "1e-6"))
+    benchmark(n, backend, form == "kernel"; tol)
+end
