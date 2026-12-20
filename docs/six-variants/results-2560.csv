@@ -1,0 +1,3 @@
+round,n,variant,cache,status,steps,rejected,us_per_step,flight_s,build_s,first_s,tip_x,tip_y,tip_z,load1,wall_s
+1,2560,casadi,cold,ok,536,0,1554.3,0.833105,1.105,0.834,2560.0,0.0,-122.625,0.04931640625,18.78
+1,2560,mtk_array,cold,ok,1668,8,293.481,0.489526,1.081641,3.009208,2560.0,0.0,-122.62500269551474,0.38232421875,19.81

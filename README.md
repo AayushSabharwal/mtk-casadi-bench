@@ -70,7 +70,10 @@ Julia on 1.13.5). The plot and the tables below show the medians of the three; t
 with the smallest and largest of the three rounds next to each median, are in
 [docs/six-variants/table.md](docs/six-variants/table.md). The `casadi` rows were re-run in three
 rounds the same day, after the vendored `symawe_casadi` was changed to compile only the kernels a
-model uses, and replace those of the first run. This sweep ran with the 30 s cap on
+model uses, and replace those of the first run. At N = 2560, CasADi and the array kernel are from
+one more round, run on 22 December 2026 with the same setup
+([docs/six-variants/results-2560.csv](docs/six-variants/results-2560.csv)); the other variants
+there are from the earlier one-round sweeps. This sweep ran with the 30 s cap on
 build and first solve (`COMPILE_TIMEOUT`), so MTK without a generated Jacobian stopped at
 N = 1280; its numbers there are from the earlier three-round sweep of the first five variants
 ([docs/three-rounds/](docs/three-rounds/table.md), run without that cap), whose flight times
@@ -128,7 +131,7 @@ so their compile costs are with the cache on (in [docs/julia-1.14/](docs/julia-1
 | 80 | 480 | 0.0412 | 0.0373 | 0.0161 | 0.0171 | 0.0161 | 0.0186 |
 | 320 | 1,920 | 0.119 | 0.108 | 0.0577 | 0.0628 | 0.0631 | 0.0602 |
 | 1280 | 7,680 | 0.457 | 0.427 | 0.271 | 0.302 | 0.320 (earlier sweep) | 0.260 |
-| 2560 (one round) | 15,360 | 0.852 | 0.771 | 0.554 | 0.621 | 0.631 | – |
+| 2560 (one round) | 15,360 | 0.833 | 0.771 | 0.554 | 0.621 | 0.631 | 0.490 |
 
 From N = 20 on, the three rounds of each flight time lie within 2 % of each other for 17 of the 23
 values and within 4.1 % for all but one, the Julia kernel with the block LU at N = 1280 (8.8 %;
@@ -141,13 +144,13 @@ see [Caveats](#caveats)).
 | 20 | 0.91 | 2.0 | 2.9 | 4.4 | 5.3 | 2.8 |
 | 80 | 0.94 | 2.0 | 2.9 | 4.5 | 6.0 | 2.8 |
 | 320 | 1.0 | 2.1 | 3.0 | 4.5 | 9.7 | 3.0 |
-| 1280 | 1.4 | 2.4 | 3.2 | 4.8 | > 30 (cap); 46.7 in the earlier sweep | 3.6 |
-| 2560 (one round) | 8.9 (all kernels) | 2.8 | 3.6 | 5.2 | 212 | – |
+| 1280 | 1.4 | 2.4 | 3.2 | 4.8 | 46.7 | 3.6 |
+| 2560 (one round) | 1.9 | 2.8 | 3.6 | 5.2 | 212 | 4.1 |
 
 CasADi's build is nearly all compiling C: the link kernel, its Jacobian and the PR's driver,
 0.9 s. The PR's `symawe_casadi` compiled the 26 kernels of its kite model as well, which none of
 the chain uses, and took 7.6–8.1 s (in the first run of this sweep and in
-[docs/three-rounds/](docs/three-rounds/table.md), 8.9 s at N = 2560); the vendored copy now
+[docs/three-rounds/](docs/three-rounds/table.md); 8.9 s at N = 2560, against 1.9 s now); the vendored copy now
 compiles only the kernels a model uses (see [vendor/README.md](vendor/README.md)), with the same
 steps and tip. CasADi from Julia compiles only the link kernel too, but takes 1.5 s for its build
 and 3 s for its first solve, which compiles the OrdinaryDiffEq code.
@@ -161,7 +164,7 @@ code):
 | 20 | 0.02 | 0.78 | 1.1 | 4.5 (no cache) | 2.1 | 0.94 |
 | 80 | 0.05 | 0.80 | 1.1 | 4.5 (no cache) | 2.6 | 0.99 |
 | 320 | 0.14 | 0.88 | 1.2 | 4.5 (no cache) | 4.9 | 1.1 |
-| 1280 | 0.54 | 1.2 | 1.4 | 4.8 (no cache) | 17.6 (earlier sweep) | 1.6 |
+| 1280 | 0.54 | 1.2 | 1.4 | 4.8 (no cache) | 17.6 | 1.6 |
 
 With a warm cache CasADi's build takes 6–90 ms, and the rest is the first flight itself, which
 needs no compiling. The Julia variants gain less: the cache cuts their cost by 2.0–2.7 times,
@@ -188,10 +191,11 @@ MTK generates and compiles new code for the new model.
 
 ### What it shows
 
-- **The array kernel in an MTK wrapper is the fastest at N = 1280.** With `DNordsieckBDF` and the
-  block LU it flies in 0.260 s, against 0.271 s for the Julia kernel with FBDF and 0.457 s for the
-  PR's CasADi. It takes more steps than FBDF (1624 against 1345) but each is cheaper (160 against
-  202 µs). At N = 320 it is 4 % slower than the Julia kernel with FBDF, at N = 20 and 80 16–22 % slower. It compiles in 2.8–3.6 s, nearly flat in
+- **The array kernel in an MTK wrapper is the fastest at N = 1280 and 2560.** With `DNordsieckBDF`
+  and the block LU it flies in 0.260 s at N = 1280, against 0.271 s for the Julia kernel with FBDF
+  and 0.457 s for the PR's CasADi, and in 0.490 s at N = 2560, against 0.554 and 0.833 s (one
+  round each). It takes more steps than FBDF (1624 against 1345) but each is cheaper (160 against
+  202 µs at N = 1280). At N = 320 it is 4 % slower than the Julia kernel with FBDF, at N = 20 and 80 16–22 % slower. It compiles in 2.8–3.6 s up to N = 1280 and 4.1 s at N = 2560, nearly flat in
   N, since MTK generates no Jacobian for it (see
   [Array kernel in an MTK wrapper](#array-kernel-in-an-mtk-wrapper)).
 - **The Julia kernel with FBDF and the block LU is the fastest from N = 320 on.** The PR's kernel,
