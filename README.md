@@ -60,8 +60,8 @@ writes the force balance as symbolic broadcasts over shifted slices instead, kep
 equations by `complete`. In both forms each link's Jacobian comes from ForwardDiff and is
 added into a nearest-neighbour pattern built from the chain topology. MTK generates no Jacobian, so these
 runs do not measure what the `mtk_*` variants measure, and their compile time does not grow with
-N. `lhl` needs `OrdinaryDiffEqDifferentiation` 3.14.1 or later; it does not run with the version
-pinned in `mtk/Manifest-v1.14.toml.default`. The variants are not in the tables below yet.
+N. `lhl` needs `OrdinaryDiffEqDifferentiation` 3.14.1 or later; `mtk/Manifest-v1.14.toml.default`
+pins 3.15.1. The variants are not in the tables below yet.
 
 ## Results
 

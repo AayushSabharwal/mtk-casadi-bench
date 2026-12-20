@@ -13,7 +13,7 @@
 # Jacobian. So these runs do not measure MTK's symbolic Jacobian generation, as the mtk_*
 # variants of mtk/chain_mtk.jl do.
 # lhl needs fixed-pattern sparse DAE Newton assembly (OrdinaryDiffEqDifferentiation 3.14.1 or
-# later); it does not run with the version pinned in mtk/Manifest-v1.14.toml.default.
+# later); mtk/Manifest-v1.14.toml.default pins 3.15.1.
 
 using LinearAlgebra: dot, norm
 using ForwardDiff
