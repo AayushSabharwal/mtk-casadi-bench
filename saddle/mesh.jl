@@ -115,15 +115,18 @@ function report_compile(build_seconds, first_seconds)
     flush(stdout)
 end
 
-function report(m::Mesh, name, g, sol, seconds, final_position)
+function report(m::Mesh, name, g, sol, seconds, final_position; rest_label = SADDLE_REST)
     steps, rejected = sol.stats.naccept, sol.stats.nreject
     largest, mean = displacement(m, final_position)
     nfree = count(>(0), m.free)
     println("grid $g: $(length(m.start)) nodes, $nfree free ($(6nfree) states), ",
             "$(length(m.springs)) springs ($name): $steps steps, $rejected rejected")
-    println("rest lengths ($SADDLE_REST): ", round(minimum(m.rest); sigdigits = 4), " to ",
+    println("rest lengths ($rest_label): ", round(minimum(m.rest); sigdigits = 4), " to ",
             round(maximum(m.rest); sigdigits = 4), " m")
-    println("node $(probe(m)) at t = 5 s: ", round.(final_position(probe(m)); digits = 9))
+    t = round(sol.t[end]; digits = 6)
+    # "t = 5 s", not "t = 5.0 s", for bin/bench.py
+    println("node $(probe(m)) at t = $(isinteger(t) ? Int(t) : t) s: ",
+            round.(final_position(probe(m)); digits = 9))
     println("displacement: max ", round(largest; digits = 4), " m, mean ", round(mean; digits = 4), " m")
     println(round(1e6seconds / steps; digits = 1), " us per step")
 end

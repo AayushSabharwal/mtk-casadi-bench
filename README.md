@@ -658,7 +658,7 @@ for the chain, and the block LU does not apply, so all variants use KLU.
 | CasADi from Julia, KLU or Schur complement | `saddle/saddle_casadi.jl`: the spring kernel in CasADiNative.jl, mapped over the springs and compiled to C with its Jacobian, as `casadi_jl/chain_julia_casadi.jl`; Julia 1.13, in the `casadi_jl` project |
 | MTK | `saddle/saddle_mtk.jl`: `mtkcompile`, no generated Jacobian: sparse finite differences on MTK's pattern, as `mtk_fbdf_fd` |
 | MTK, DAE | the same system as MTK's `DAEProblem` (residual du - f(u)), solved with `DNordsieckBDF` and KLU; the diagonal of ∂F/∂(du) is added to MTK's pattern, which covers ∂F/∂u only |
-| CasADi from Julia, YAML mesh | `saddle/saddle_from_yaml.jl`: the same as `saddle/saddle_casadi.jl`, with the mesh read from `saddle/data/saddle_gridsize<g>.yaml` (copied from SymbolicAWEModels.jl; g = 3, 4 and 5 only) |
+| CasADi from Julia, YAML mesh | `saddle/saddle_from_yaml.jl`: the same as `saddle/saddle_casadi.jl`, with the mesh read from `saddle/data/saddle_gridsize<g>.yaml` (copied from SymbolicAWEModels.jl; g = 3, 4 and 5 only), run with the option `bench`, which keeps the rest lengths, tolerance and duration of the other saddle rows |
 
 MTK with the generated Jacobian is left out: at g = 10 it took 52 s for build and first solve
 (6.6 + 45.7 s), against 5.6 s without, for the same time per step.
@@ -870,7 +870,7 @@ ROUNDS=1 VARIANTS="saddle_kernel_fbdf saddle_mtk_fbdf" bin/bench   # grid sizes 
 julia --project=saddle saddle/saddle_kernel.jl 20 fbdf   # grid size 20; or fbdf_schur, rodas5p, rodas5p_schur
 julia --project=saddle saddle/saddle_mtk.jl 20 fbdf      # or rodas5p
 julia +1.13 --project=casadi_jl saddle/saddle_casadi.jl 20 fbdf   # or fbdf_schur, rodas5p, rodas5p_schur
-julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl saddle/data/saddle_gridsize4.yaml fbdf   # the mesh and node masses of a SymbolicAWEModels YAML file; add gravity for its params.g, springs for its k and c, tolerances for its abs_tol, rel_tol, dt and max_iter
+julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl saddle/data/saddle_gridsize4.yaml fbdf   # the mesh and all parameters from the SymbolicAWEModels files in saddle/data (params of the mesh file, settings.yaml); add bench for SADDLE_REST, TOL and 5 s, as bin/bench.py does
 ```
 
 The multithreaded variants are not in the sweep; the

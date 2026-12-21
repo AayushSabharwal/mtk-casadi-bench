@@ -204,10 +204,11 @@ end
 
 """The ODE problem of mesh `m`: the right-hand side and the spring Jacobians compiled to C, the
 Jacobian's pattern planned once, and the free nodes at rest at their start positions. `masses`
-are those of the free nodes [kg], in their order, and `gravity` [m/s²] pulls in -z. The springs'
-rest lengths, stiffness and damping are those of the mesh. Shared with saddle/saddle_from_yaml.jl."""
+are those of the free nodes [kg], in their order, `gravity` [m/s²] pulls in -z, and the flight
+lasts `duration` [s]. The springs' rest lengths, stiffness and damping are those of the mesh.
+Shared with saddle/saddle_from_yaml.jl."""
 function casadi_problem(saddle, m::Mesh; masses = fill(saddle.mass, count(>(0), m.free)),
-                        gravity = 0.0)
+                        gravity = 0.0, duration = DURATION)
     nfree = count(>(0), m.free)
     length(masses) == nfree || throw(ArgumentError("need one mass for each of the $nfree free nodes"))
     x = ca.MX.sym("x", 6nfree)
@@ -223,7 +224,7 @@ function casadi_problem(saddle, m::Mesh; masses = fill(saddle.mass, count(>(0), 
         m.free[i] > 0 && (u0[3m.free[i]-2:3m.free[i]] = m.start[i])
     end
     return ODEProblem(ODEFunction(rate!; jac = jacobian!, tgrad = time_gradient!,
-                                  jac_prototype = pattern), u0, (0.0, DURATION), model)
+                                  jac_prototype = pattern), u0, (0.0, duration), model)
 end
 
 """Position of node i at the end of the flight `sol`."""
@@ -233,12 +234,13 @@ final_position(m::Mesh, sol, i) = m.free[i] == 0 ? m.start[i] :
 """Build the mesh with `make_mesh(saddle)` and the problem, fly it once to compile, then time it
 and print the report. The build time includes making the mesh, as in saddle/saddle_kernel.jl.
 `make_mesh` returns the mesh, or the mesh and the keyword arguments of `casadi_problem` (the
-masses and gravity). `fly_options` (abstol, reltol, dt, maxiters) go to `fly`."""
-function run_saddle(make_mesh, name, grid, solver_name; fly_options = (;))
+masses, gravity and duration). `saddle` gives the physical parameters, `fly_options` (abstol,
+reltol, dt, maxiters) go to `fly`, and `rest_label` names the rest lengths in the report."""
+function run_saddle(make_mesh, name, grid, solver_name; saddle = Saddle(), fly_options = (;),
+                    rest_label = SADDLE_REST)
     algorithm = solver(solver_name)
     local m, prob
     build_seconds = @elapsed begin
-        saddle = Saddle()
         made = make_mesh(saddle)
         m, options = made isa Mesh ? (made, (;)) : made
         prob = casadi_problem(saddle, m; options...)
@@ -246,7 +248,8 @@ function run_saddle(make_mesh, name, grid, solver_name; fly_options = (;))
     first_seconds = @elapsed sol = fly(prob, algorithm; fly_options...)
     report_compile(build_seconds, first_seconds)
     seconds = minimum(@elapsed(fly(prob, algorithm; fly_options...)) for _ in 1:REPEATS)
-    report(m, "$(name)_$solver_name", grid, sol, seconds, i -> final_position(m, sol, i))
+    report(m, "$(name)_$solver_name", grid, sol, seconds, i -> final_position(m, sol, i);
+           rest_label)
     return sol
 end
 

@@ -196,7 +196,7 @@ def command(variant, n, timed):
     if variant.startswith("saddle_yaml_"):
         solver = variant.removeprefix("saddle_yaml_")
         return pin + list(JULIA_CASADI) + [f"--project={ROOT / 'casadi_jl'}",
-                      str(ROOT / "saddle/saddle_from_yaml.jl"), str(saddle_yaml(n)), solver]
+                      str(ROOT / "saddle/saddle_from_yaml.jl"), str(saddle_yaml(n)), solver, "bench"]
     if variant in SADDLE:
         model, solver = variant.removeprefix("saddle_").split("_", 1)
         project = ROOT / ("casadi_jl" if model == "casadi" else "saddle")
