@@ -14,11 +14,17 @@
 # k and c of the file are not used and all springs get those of `Saddle()` in saddle/mesh.jl
 # (unit stiffness 24 N, unit damping 1 Ns). The rest lengths are those of saddle/mesh.jl: 0.98
 # times each spring's length at the start, or 0.01 m with SADDLE_REST=example; and the free nodes
-# get a world-frame damping of 1 Ns/m. The other `params` (l0, wind, air density, tether, time
-# step, tolerances) are not used.
+# get a world-frame damping of 1 Ns/m.
+#
+# With the argument `tolerances`, the solver takes from `params` its absolute and relative
+# tolerance (`abs_tol`, `rel_tol`), its first step (`dt` [s]) and its maximum number of steps
+# (`max_iter`). Without it, as in saddle/saddle_casadi.jl, both tolerances are TOL (1e-6 if not
+# set), the first step 1e-4 s and the maximum number of steps the solver's default. The flight
+# lasts DURATION (5 s) either way. The other `params` (t_steps, wind, air density, tether) are not
+# used.
 #
 #     julia +1.13 --project=casadi_jl -e 'using Pkg; Pkg.instantiate()'
-#     julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl [file.yaml] [rodas5p|fbdf][_schur] [gravity] [springs]
+#     julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl [file.yaml] [rodas5p|fbdf][_schur] [gravity] [springs] [tolerances]
 #
 # The default file is saddle/data/saddle_gridsize4.yaml. The YAML files number the nodes as
 # saddle/mesh.jl does, but list the springs in another order and give the positions to 10 digits,
@@ -63,15 +69,29 @@ function read_mesh(file, saddle = Saddle(); gravity = false, springs = false)
     return Mesh(start, free, ends, saddle; unit_stiffness, unit_damping), options
 end
 
+"""The options of `fly` from `params` of a YAML file of the saddle form: abstol (`abs_tol`), reltol
+(`rel_tol`), the first step dt (`dt` [s]) and maxiters (`max_iter`)."""
+function read_fly_options(file)
+    params = YAML.load_file(file)["params"]
+    value(key) = haskey(params, key) ? Float64(params[key]) : error("params has no $key")
+    abstol, reltol, dt = value("abs_tol"), value("rel_tol"), value("dt")
+    all(>(0), (abstol, reltol, dt)) || error("abs_tol, rel_tol and dt must be positive")
+    return (; abstol, reltol, dt, maxiters = round(Int, value("max_iter")))
+end
+
 if abspath(PROGRAM_FILE) == @__FILE__
     file = isempty(ARGS) ? joinpath(@__DIR__, "data", "saddle_gridsize4.yaml") : ARGS[1]
     solver_name = length(ARGS) > 1 ? ARGS[2] : "fbdf"
     options = ARGS[3:end]
-    issubset(options, ("gravity", "springs")) || error("the options after the solver can be gravity and springs")
-    gravity, springs = "gravity" in options, "springs" in options
+    issubset(options, ("gravity", "springs", "tolerances")) ||
+        error("the options after the solver can be gravity, springs and tolerances")
+    gravity, springs, tolerances = ("gravity", "springs", "tolerances") .∈ Ref(options)
     # the grid size, from the file name, for bin/bench.py; the file name for other files
     m = match(r"gridsize(\d+)\.yaml$", basename(file))
     grid = m === nothing ? basename(file) : parse(Int, m[1])
-    name = "casadi_yaml" * (gravity ? "_gravity" : "") * (springs ? "_springs" : "")
-    run_saddle(saddle -> read_mesh(file, saddle; gravity, springs), name, grid, solver_name)
+    name = "casadi_yaml" * (gravity ? "_gravity" : "") * (springs ? "_springs" : "") *
+           (tolerances ? "_tolerances" : "")
+    fly_options = tolerances ? read_fly_options(file) : (;)
+    run_saddle(saddle -> read_mesh(file, saddle; gravity, springs), name, grid, solver_name;
+               fly_options)
 end

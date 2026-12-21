@@ -134,9 +134,11 @@ end
 # cache after `init`. Set LINSOLVE_REDUCTION=auto to keep LinearSolve's default.
 const REDUCTION_OFF = get(ENV, "LINSOLVE_REDUCTION", "off") == "off"
 
-function fly(prob, algorithm)
+"""Fly `prob` with `algorithm`: by default with TOLERANCE as absolute and relative tolerance and
+a first step of 1e-4 s; `options` (abstol, reltol, dt, maxiters) replace them."""
+function fly(prob, algorithm; options...)
     integrator = init(prob, algorithm; abstol = TOLERANCE, reltol = TOLERANCE, dt = 1e-4,
-                      save_everystep = false)
+                      options..., save_everystep = false)
     cache = integrator.cache
     reduction = (hasproperty(cache, :linsolve) ? cache.linsolve :
                  cache.nlsolver.cache.linsolve).sparse_reduction

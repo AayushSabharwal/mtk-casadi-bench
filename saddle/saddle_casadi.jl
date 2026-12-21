@@ -233,8 +233,8 @@ final_position(m::Mesh, sol, i) = m.free[i] == 0 ? m.start[i] :
 """Build the mesh with `make_mesh(saddle)` and the problem, fly it once to compile, then time it
 and print the report. The build time includes making the mesh, as in saddle/saddle_kernel.jl.
 `make_mesh` returns the mesh, or the mesh and the keyword arguments of `casadi_problem` (the
-masses and gravity)."""
-function run_saddle(make_mesh, name, grid, solver_name)
+masses and gravity). `fly_options` (abstol, reltol, dt, maxiters) go to `fly`."""
+function run_saddle(make_mesh, name, grid, solver_name; fly_options = (;))
     algorithm = solver(solver_name)
     local m, prob
     build_seconds = @elapsed begin
@@ -243,9 +243,9 @@ function run_saddle(make_mesh, name, grid, solver_name)
         m, options = made isa Mesh ? (made, (;)) : made
         prob = casadi_problem(saddle, m; options...)
     end
-    first_seconds = @elapsed sol = fly(prob, algorithm)
+    first_seconds = @elapsed sol = fly(prob, algorithm; fly_options...)
     report_compile(build_seconds, first_seconds)
-    seconds = minimum(@elapsed(fly(prob, algorithm)) for _ in 1:REPEATS)
+    seconds = minimum(@elapsed(fly(prob, algorithm; fly_options...)) for _ in 1:REPEATS)
     report(m, "$(name)_$solver_name", grid, sol, seconds, i -> final_position(m, sol, i))
     return sol
 end
