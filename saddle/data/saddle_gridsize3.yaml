@@ -4,8 +4,7 @@ name: "saddle_form_gridsize3"
 units: "SI"
 
 params:
-  n: 13
-  k_t: 1
+  n: 13  # number of nodes: optional, not needed; if given, it must match the nodes below
   c: 1
   L: 10
   m_block: 100

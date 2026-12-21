@@ -4,8 +4,7 @@ name: "saddle_form_gridsize5" # optional metadata
 units: "SI"            # optional
 
 params:                # optional, anything you want to carry along
-  n: 41
-  k_t: 1
+  n: 41  # number of nodes: optional, not needed; if given, it must match the nodes below
   c: 1
   L: 10
   m_block: 100
