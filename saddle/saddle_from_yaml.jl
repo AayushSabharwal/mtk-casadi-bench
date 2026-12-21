@@ -21,7 +21,8 @@
 # and no wind. l_tether is not used: there is no tether. If params gives the number of nodes `n`,
 # it must match.
 # From settings.yaml come sample_freq [Hz], the solver (the default of the second argument),
-# abs_tol and rel_tol; the first step is 1 / sample_freq, as in SymbolicAWEModels.jl. For the drag
+# abs_tol and rel_tol; the first step is 1 / sample_freq, and the solver stops at every sample,
+# every 1 / sample_freq, as next_step! of SymbolicAWEModels.jl does. For the drag
 # of the springs: cd_tether, and the air density at the ground, rho_0 at temp_ref [°C] scaled to
 # 15 °C, falling off with the height above height_gnd (0 m if not given) as in AtmosphericModels.jl.
 #
@@ -128,8 +129,10 @@ if abspath(PROGRAM_FILE) == @__FILE__
     bench = "bench" in options
     saddle, gravity, n_steps, diameter = read_params(file; bench)
     duration = bench ? DURATION : n_steps / settings.sample_freq
+    # as next_step! of SymbolicAWEModels.jl: the solver stops at every sample, 1 / sample_freq
     fly_options = bench ? (;) : (; abstol = settings.abstol, reltol = settings.reltol,
-                                   dt = 1 / settings.sample_freq)
+                                   dt = 1 / settings.sample_freq,
+                                   tstops = (1:n_steps) ./ settings.sample_freq)
     rest_label = bench ? SADDLE_REST : saddle.rest > 0 ? "rest_length" : "prestretch"
     # the grid size, from the file name, for bin/bench.py; the file name for other files
     m = match(r"gridsize(\d+)\.yaml$", basename(file))
