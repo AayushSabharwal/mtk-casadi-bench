@@ -136,7 +136,7 @@ so their compile costs are with the cache on (in [docs/julia-1.14/](docs/julia-1
 | 80 | 480 | 0.0412 | 0.0373 | 0.0161 | 0.0171 | 0.0161 | 0.0186 |
 | 320 | 1,920 | 0.119 | 0.108 | 0.0577 | 0.0628 | 0.0631 | 0.0602 |
 | 1280 | 7,680 | 0.457 | 0.427 | 0.271 | 0.302 | 0.320 | 0.260 |
-| 2560 (one round) | 15,360 | 0.833 | 0.771 | 0.554 | 0.621 | 0.631 | 0.490 |
+| 2560 | 15,360 | 0.833 | 0.771 | 0.554 | 0.621 | 0.631 | 0.490 |
 
 From N = 20 on, the three rounds of each flight time lie within 2 % of each other for 17 of the 23
 values and within 4.1 % for all but one, the Julia kernel with the block LU at N = 1280 (8.8 %;
@@ -150,7 +150,7 @@ see [Caveats](#caveats)).
 | 80 | 0.94 | 2.0 | 2.9 | 4.5 | 6.0 | 2.8 |
 | 320 | 1.0 | 2.1 | 3.0 | 4.5 | 9.7 | 3.0 |
 | 1280 | 1.4 | 2.4 | 3.2 | 4.8 | 46.7 | 3.6 |
-| 2560 (one round) | 1.9 | 2.8 | 3.6 | 5.2 | 212 | 4.1 |
+| 2560 | 1.9 | 2.8 | 3.6 | 5.2 | 212 | 4.1 |
 
 CasADi's build is nearly all compiling C: the link kernel, its Jacobian and the PR's driver,
 0.9 s. The PR's `symawe_casadi` compiled the 26 kernels of its kite model as well, which none of
