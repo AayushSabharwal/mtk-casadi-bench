@@ -19,7 +19,8 @@ casadi_jl_rodas5p_block
 saddle form, a 2D mesh instead of the chain: saddle_kernel_fbdf, saddle_kernel_rodas5p (the
 hand-written kernel with KLU, saddle/saddle_kernel.jl), saddle_kernel_fbdf_schur and
 saddle_kernel_rodas5p_schur (the same with KLU on the Schur complement, saddle/schur_klu.jl),
-saddle_mtk_fbdf and saddle_mtk_rodas5p (MTK without a generated Jacobian, saddle/saddle_mtk.jl)
+saddle_mtk_fbdf and saddle_mtk_rodas5p (MTK without a generated Jacobian, saddle/saddle_mtk.jl),
+saddle_mtk_dnordsieck (the same MTK system as a DAE with DNordsieckBDF)
 and saddle_casadi_fbdf, saddle_casadi_rodas5p, saddle_casadi_fbdf_schur and
 saddle_casadi_rodas5p_schur (CasADi from Julia, saddle/saddle_casadi.jl, in the casadi_jl project
 on Julia 1.13), and saddle_yaml_fbdf, saddle_yaml_rodas5p, saddle_yaml_fbdf_schur and
@@ -153,7 +154,7 @@ JULIA_KERNEL_ODE = ("julia_kernel_rodas5p", "julia_kernel_fbdf", "julia_kernel_r
 # the saddle form (saddle/): a 2D mesh, run for the grid sizes in GRID instead of N
 SADDLE = ("saddle_kernel_fbdf", "saddle_kernel_rodas5p", "saddle_kernel_fbdf_schur",
           "saddle_kernel_rodas5p_schur", "saddle_mtk_fbdf", "saddle_mtk_rodas5p",
-          "saddle_casadi_fbdf", "saddle_casadi_rodas5p", "saddle_casadi_fbdf_schur",
+          "saddle_mtk_dnordsieck", "saddle_casadi_fbdf", "saddle_casadi_rodas5p", "saddle_casadi_fbdf_schur",
           "saddle_casadi_rodas5p_schur", "saddle_yaml_fbdf", "saddle_yaml_rodas5p",
           "saddle_yaml_fbdf_schur", "saddle_yaml_rodas5p_schur")
 

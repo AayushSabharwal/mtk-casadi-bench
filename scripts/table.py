@@ -66,6 +66,7 @@ ALL_SADDLE = [
     ("saddle_casadi_fbdf", "CasADi from Julia, FBDF", None, None),
     ("saddle_casadi_fbdf_schur", "CasADi from Julia, FBDF, Schur complement", "#ec4647", "h"),
     ("saddle_mtk_fbdf", "MTK, FBDF, finite-difference Jacobian", "#8e5bd8", "D"),
+    ("saddle_mtk_dnordsieck", "MTK, DAE, DNordsieckBDF, finite-difference Jacobian", None, None),
     ("saddle_yaml_fbdf", "CasADi from Julia, YAML mesh, FBDF", None, None),
     ("saddle_yaml_fbdf_schur", "CasADi from Julia, YAML mesh, FBDF, Schur complement", None, None),
     ("saddle_kernel_rodas5p", "kernel, Rodas5P", None, None),

@@ -657,6 +657,7 @@ for the chain, and the block LU does not apply, so all variants use KLU.
 | kernel, Schur complement | the same, with KLU on the Schur complement of the positions (`saddle/schur_klu.jl`, see below) |
 | CasADi from Julia, KLU or Schur complement | `saddle/saddle_casadi.jl`: the spring kernel in CasADiNative.jl, mapped over the springs and compiled to C with its Jacobian, as `casadi_jl/chain_julia_casadi.jl`; Julia 1.13, in the `casadi_jl` project |
 | MTK | `saddle/saddle_mtk.jl`: `mtkcompile`, no generated Jacobian: sparse finite differences on MTK's pattern, as `mtk_fbdf_fd` |
+| MTK, DAE | the same system as MTK's `DAEProblem` (residual du - f(u)), solved with `DNordsieckBDF` and KLU; the diagonal of ∂F/∂(du) is added to MTK's pattern, which covers ∂F/∂u only |
 | CasADi from Julia, YAML mesh | `saddle/saddle_from_yaml.jl`: the same as `saddle/saddle_casadi.jl`, with the mesh read from `saddle/data/saddle_gridsize<g>.yaml` (copied from SymbolicAWEModels.jl; g = 3, 4 and 5 only) |
 
 MTK with the generated Jacobian is left out: at g = 10 it took 52 s for build and first solve
@@ -854,7 +855,7 @@ set `JULIAUP_CHANNEL=1.13` to run them on Julia 1.13.
 
 The [saddle form](#saddle-form) is not in the default sweep. Its variants, `saddle_kernel_fbdf`,
 `saddle_kernel_fbdf_schur`, `saddle_mtk_fbdf`, `saddle_kernel_rodas5p`,
-`saddle_kernel_rodas5p_schur`, `saddle_mtk_rodas5p` and `saddle_casadi_fbdf`,
+`saddle_kernel_rodas5p_schur`, `saddle_mtk_rodas5p`, `saddle_mtk_dnordsieck` and `saddle_casadi_fbdf`,
 `saddle_casadi_fbdf_schur`, `saddle_casadi_rodas5p` and `saddle_casadi_rodas5p_schur` (on Julia
 1.13, as the `casadi_jl` variants), and `saddle_yaml_fbdf`, `saddle_yaml_fbdf_schur`,
 `saddle_yaml_rodas5p` and `saddle_yaml_rodas5p_schur` (the same with the mesh of a YAML file, for

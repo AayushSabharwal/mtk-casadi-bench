@@ -1,16 +1,18 @@
 # The saddle form of saddle/mesh.jl in ModelingToolkit, as mtk/chain_mtk.jl does for the chain:
-# mtkcompile, then Rodas5P or FBDF from OrdinaryDiffEq with KLU.
+# mtkcompile, then Rodas5P or FBDF from OrdinaryDiffEq with KLU, or the same system as a DAE
+# (MTK's DAEProblem, residual du - f(u)) with DNordsieckBDF and KLU.
 #
 #     julia --project=saddle -e 'using Pkg; Pkg.instantiate()'
-#     julia --project=saddle saddle/saddle_mtk.jl [gridsize] [rodas5p|fbdf]
+#     julia --project=saddle saddle/saddle_mtk.jl [gridsize] [rodas5p|fbdf|dnordsieck]
 #
 # MTK generates no Jacobian (jac = false): the solver computes it by sparse finite differences of
 # the generated right-hand side, on MTK's sparsity pattern, as the mtk_fbdf_fd variant of the chain
-# does. With the generated Jacobian (jac = true) the compile time grows much faster: 52 s against
+# does. For the DAE the pattern of MTK's DAEProblem covers dF/du only; the diagonal of dF/d(du) is
+# added to it, as DNordsieckBDF's matrix is dF/du + gamma dF/d(du). With the generated Jacobian (jac = true) the compile time grows much faster: 52 s against
 # 5.6 s for build and first solve at grid size 10, with FBDF. The block LU of common/block_lu.jl
 # does not apply: the Jacobian of a 2D mesh is not block tridiagonal.
 
-using ModelingToolkit, OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU
+using ModelingToolkit, SparseArrays, OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU
 using ModelingToolkit: t_nounits as t, D_nounits as D
 using ADTypes: AutoSparse, AutoFiniteDiff, KnownJacobianSparsityDetector
 using SparseMatrixColorings: GreedyColoringAlgorithm
@@ -47,7 +49,7 @@ end
 
 g = isempty(ARGS) ? 4 : parse(Int, ARGS[1])
 solver_name = length(ARGS) > 1 ? ARGS[2] : "fbdf"
-solver_name in ("rodas5p", "fbdf") || error("solver must be rodas5p or fbdf")
+solver_name in ("rodas5p", "fbdf", "dnordsieck") || error("solver must be rodas5p, fbdf or dnordsieck")
 
 build_seconds = @elapsed begin
     saddle = Saddle()
@@ -56,14 +58,26 @@ build_seconds = @elapsed begin
     sys = mtkcompile(sys)
     u0 = [v[m.free[i]] => (k <= 3 ? m.start[i][k] : 0.0)
           for (k, v) in enumerate((x, y, z, vx, vy, vz)) for i in eachindex(m.start) if m.free[i] > 0]
-    prob = ODEProblem(sys, u0, (0.0, DURATION); jac = false, tgrad = true, sparse = true)
+    if solver_name == "dnordsieck"
+        # MTK's DAEProblem computes a consistent du0; its pattern gets the diagonal of dF/d(du)
+        prob = DAEProblem(sys, u0, (0.0, DURATION); jac = false, sparse = true)
+        rows, cols, _ = findnz(prob.f.jac_prototype)
+        n = length(prob.u0)
+        pattern = sparse([rows; 1:n], [cols; 1:n], 0.0, n, n)
+        prob = remake(prob; f = DAEFunction{true}(prob.f.f; jac_prototype = pattern,
+                                                  sys = prob.f.sys, observed = prob.f.observed))
+    else
+        prob = ODEProblem(sys, u0, (0.0, DURATION); jac = false, tgrad = true, sparse = true)
+    end
     # tgrad: the generated time gradient (zero, the system is autonomous), which Rodas5P needs, as it
     # would otherwise take it by ForwardDiff. The Jacobian: sparse finite differences on MTK's
     # pattern (prob.f.jac_prototype, as sparse = true)
     autodiff = AutoSparse(AutoFiniteDiff(); coloring_algorithm = GreedyColoringAlgorithm(),
                           sparsity_detector = KnownJacobianSparsityDetector(prob.f.jac_prototype))
     linsolve = KLUFactorization()
-    algorithm = solver_name == "fbdf" ? FBDF(; linsolve, autodiff) : Rodas5P(; linsolve, autodiff)
+    algorithm = solver_name == "fbdf" ? FBDF(; linsolve, autodiff) :
+                solver_name == "dnordsieck" ? DNordsieckBDF(; linsolve, autodiff) :
+                Rodas5P(; linsolve, autodiff)
 end
 
 first_seconds = @elapsed sol = fly(prob, algorithm)
