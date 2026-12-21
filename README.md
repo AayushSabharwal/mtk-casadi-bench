@@ -660,6 +660,28 @@ for the chain, and the block LU does not apply, so all variants use KLU.
 | MTK, DAE | the same system as MTK's `DAEProblem` (residual du - f(u)), solved with `DNordsieckBDF` and KLU; the diagonal of ∂F/∂(du) is added to MTK's pattern, which covers ∂F/∂u only |
 | CasADi from Julia, YAML mesh | `saddle/saddle_from_yaml.jl`: the same as `saddle/saddle_casadi.jl`, with the mesh read from `saddle/data/saddle_gridsize<g>.yaml` (copied from SymbolicAWEModels.jl; g = 3, 4 and 5 only), run with the option `bench`, which keeps the rest lengths, tolerance and duration of the other saddle rows |
 
+**The YAML mode.** Without `bench`, `saddle/saddle_from_yaml.jl` flies the model of
+SymbolicAWEModels.jl's `examples/saddle_form.jl`, with every value from the files in
+[saddle/data/](saddle/data/) (copies of its `data/saddle_form/`): the unit stiffness and damping
+divided by the current length of a spring, not its rest length; the air drag of the springs
+(`cd_tether`) and their mass (`rho_tether`), half on each end; and `world_frame_damping` as a
+damping per unit mass [1/s]. The tolerances (0.01) and `sample_freq` (20 Hz) come from
+`settings.yaml`. Like `next_step!` of SymbolicAWEModels.jl, which calls
+`step!(integrator, 1/sample_freq, true)`, the solver stops at every sample (`tstops` every
+1/`sample_freq`), so both take the same steps. At g = 4 (Julia 1.13, FBDF, one run, not pinned to
+a core):
+
+| `prestretch` | | steps | node 5 at t = 5 s [m] | flight of 5 s |
+|---|---|---|---|---|
+| `false` (rest length 0.01 m) | SymbolicAWEModels.jl | 117, 3 rejected | [1.751229, 1.751229, 1.394759] | 2.06 ms |
+| | `saddle_from_yaml.jl` | 117, 3 rejected | [1.751228781, 1.751228781, 1.394758734] | 0.62 ms |
+| `true` (0.98 times the start length) | SymbolicAWEModels.jl | 100, 0 rejected | [1.728879, 1.728879, 2.325285] | 1.50 ms |
+| | `saddle_from_yaml.jl` | 100, 0 rejected | [1.728879116, 1.728879116, 2.325284634] | 0.40 ms |
+
+At tolerance 1e-8, node 5 agrees with SymbolicAWEModels.jl to the six digits it prints, for both
+values of `prestretch`. SymbolicAWEModels.jl's time is the best of five flights, each of a
+freshly built model loaded from its cache; its first build takes 75 s.
+
 MTK with the generated Jacobian is left out: at g = 10 it took 52 s for build and first solve
 (6.6 + 45.7 s), against 5.6 s without, for the same time per step.
 
@@ -870,7 +892,7 @@ ROUNDS=1 VARIANTS="saddle_kernel_fbdf saddle_mtk_fbdf" bin/bench   # grid sizes 
 julia --project=saddle saddle/saddle_kernel.jl 20 fbdf   # grid size 20; or fbdf_schur, rodas5p, rodas5p_schur
 julia --project=saddle saddle/saddle_mtk.jl 20 fbdf      # or rodas5p
 julia +1.13 --project=casadi_jl saddle/saddle_casadi.jl 20 fbdf   # or fbdf_schur, rodas5p, rodas5p_schur
-julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl saddle/data/saddle_gridsize4.yaml fbdf   # the mesh and all parameters from the SymbolicAWEModels files in saddle/data (params of the mesh file, settings.yaml); add bench for SADDLE_REST, TOL and 5 s, as bin/bench.py does
+julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl saddle/data/saddle_gridsize4.yaml fbdf   # the mesh and all parameters from the SymbolicAWEModels files in saddle/data (params of the mesh file, settings.yaml); stops at every 1/sample_freq, as SymbolicAWEModels; add bench for SADDLE_REST, TOL and 5 s without the stops, as bin/bench.py does
 ```
 
 The multithreaded variants are not in the sweep; the
