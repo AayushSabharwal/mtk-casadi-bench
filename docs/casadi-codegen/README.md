@@ -17,7 +17,8 @@ and changed here to compile only the kernels a model uses (see `vendor/README.md
    `LANES` elements at once.
 2. **Register kernels.** `kernel_number(name)` appends a kernel to `IN_USE` the first time a
    model asks for it. Kernels keep their numbers when later ones are added, so models compiled
-   earlier stay valid. Only the kernels in use are compiled.
+   earlier stay valid. Only the kernels in use are compiled. The package registers 22 kernels
+   (the `@kernel` decorators in `kernels.py`); upstream compiled all 22 for every model.
 3. **Build.** `kernel_table` writes a `KERNELS[]` table of function pointers (values and
    Jacobian of each kernel). `build` compiles each kernel, the table and `driver.c` to its own
    object file in parallel (`ThreadPoolExecutor` over the cores the process may run on), with
