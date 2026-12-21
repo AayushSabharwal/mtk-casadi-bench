@@ -62,6 +62,11 @@ symbolic broadcasts over shifted slices, kept as array equations by `complete`. 
 Jacobian, so these runs do not measure what the other `mtk_*` variants measure, and their compile time
 does not grow with N. `mtk_array` (block LU) is in the plot and the tables of [Results](#results).
 
+`mtk/chain_mtk_link.jl` is a sketch of the same model with the link written once in symbols, as
+`chain.py` writes it for CasADi: Symbolics generates the link's pull and its 3×6 Jacobian, and the
+rest is that of `mtk/chain_mtk_array.jl`. It is not in `bin/bench` yet; how it compares with
+CasADi's approach, and its first timings, are in [docs/symbolic-link/](docs/symbolic-link/README.md).
+
 ## Results
 
 The six variants of the plot were run in three rounds, interleaved, N = 5 to 1280 masses
