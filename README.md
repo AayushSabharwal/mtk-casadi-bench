@@ -859,6 +859,14 @@ With the default `SADDLE_REST=prestretch` (rest lengths 0.98 times the start len
   about 20 % with KLU. MTK's compile cost still grows with the mesh: it hit the 30 s
   `COMPILE_TIMEOUT` at g = 20, and was skipped at g = 40.
 
+**Against SymbolicAWEModels.jl.** With `prestretch: true`, the YAML mode of
+`saddle/saddle_from_yaml.jl` and SymbolicAWEModels.jl's `examples/saddle_form.jl` take the same
+100 steps to the same final positions, but the flight of 5 s is 2.7 to 4.3 times faster with
+CasADi from Julia (0.41 against 1.43 ms at g = 4), and a run takes 13 s in all, against 112 s for
+g = 3 to 5 in SymbolicAWEModels.jl with its model cache present (163 s without it). See
+[docs/saddle-yaml-vs-sam/](docs/saddle-yaml-vs-sam/README.md) and the script
+[saddle/sam_saddle_bench.jl](saddle/sam_saddle_bench.jl).
+
 ### Caveats
 
 - **Three rounds for the main results, one for the rest.** The six variants of the plot ran in
