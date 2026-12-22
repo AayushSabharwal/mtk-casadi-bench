@@ -120,7 +120,8 @@ the signature.
 - About 1.8 s of the 5.4 s of inference is code of the `KernelBackend`, although the model runs on
   the `MonolithBackend`.
 - Making the solver independent of the generated function (`SciMLBase.AutoSpecialize`) could save at
-  most about 4.9 s, probably less: part of that code also depends on the model size.
+  most about 4.9 s, probably less: part of that code also depends on the model size. Tested on Julia
+  1.14, it saves almost nothing, see [AutoSpecialize](#autospecialize) below.
 - A first fix is tested on Julia 1.14, see
   [the size out of the type](#the-size-out-of-the-type) below.
 
@@ -190,6 +191,37 @@ two runs, the others one run.
   (`MonolithBackend`) or 1168 B (`KernelBackend`) instead of 0, and `sync_params!` 32 B instead of 0
   (`KernelBackend`). The rest of the test suite was not run.
 - With the workload on, precompiling the package takes about 2 min on 1.14, on both.
+
+### AutoSpecialize
+
+The same branch with `ODEProblem{true, SciMLBase.AutoSpecialize}` instead of `FullSpecialize` in
+`build_prob!`, so that the solver is compiled once for all models. Julia 1.14.0-rc1 (`1.14+opt`),
+precompile workload on, code cache off (`JULIA_OBJCACHE=0`) except for "both caches". The two versions
+ran alternately; all columns are the mean of two runs.
+
+**Build and first flight** [s]:
+
+| | model cache, `FullSpecialize` | model cache, `AutoSpecialize` | both caches, `FullSpecialize` | both caches, `AutoSpecialize` |
+|---|---:|---:|---:|---:|
+| `using` | 4.6 | 4.7 | 3.4 | 3.2 |
+| g = 3 | 9.5 + 0.8 | 9.8 + 0.4 | 5.2 + 0.2 | 5.1 + 0.1 |
+| g = 4 | 3.1 + 0.7 | 3.2 + 0.0 | 0.9 + 0.3 | 1.4 + 0.0 |
+| g = 5 | 5.7 + 0.7 | 6.6 + 0.0 | 2.0 + 0.1 | 3.0 + 0.0 |
+| wall time of the process | 27.1 | 26.2 | 13.5 | 14.2 |
+
+- `AutoSpecialize` does what it should: g = 3 and g = 4 have the same integrator type, without a
+  generated function in it, also with ModelingToolkit's parameter object and `FBDF`. The first
+  flight of a further model takes a few milliseconds instead of 0.7 s.
+- The builds get longer by about as much, so little is gained: a process takes 26.2 instead of 27.1
+  s with the model cache, and 14.2 instead of 13.5 s with both caches.
+- The flights are 1 to 8 % slower, with the same steps and final positions.
+- In 8 test files, 276 of 281 checks pass; the 5 that fail are those of `test_getter_allocations.jl`
+  that also fail without `AutoSpecialize`.
+- About 3 s of compile are left for g = 4. Of these, 1.1 s are `update_run_state!`, which calls the
+  generated getter of the state. About 1 s is missing in the output of `--trace-compile-timing`; it
+  is probably the generated right-hand side, compiled inside the function wrapper, but that is not
+  confirmed. This code is new for each model, so the workload cannot cover it.
+- The change is not kept: the branch still uses `FullSpecialize`.
 
 ## Reproduce
 
