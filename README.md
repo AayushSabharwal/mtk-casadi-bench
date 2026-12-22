@@ -196,6 +196,11 @@ MTK generates and compiles new code for the new model.
 
 ### What it shows
 
+The flight times above are at the same tolerance (1e-6), not at the same accuracy. At that
+tolerance the PR's Rodas5P is 8–21 times more accurate than FBDF from N = 80 on, so the
+comparisons below between Rodas5P and FBDF or `DNordsieckBDF` favour the latter. At the same
+accuracy CasADi's lead or deficit is different; see [Work-precision](#work-precision).
+
 - **The array kernel in an MTK wrapper is the fastest at N = 1280 and 2560.** With `DNordsieckBDF`
   and the block LU it flies in 0.260 s at N = 1280, against 0.271 s for the Julia kernel with FBDF
   and 0.457 s for the PR's CasADi, and in 0.490 s at N = 2560, against 0.554 and 0.833 s (one
@@ -250,6 +255,71 @@ MTK generates and compiles new code for the new model.
   [docs/julia-1.14/](docs/julia-1.14/table.md).
 - **Missing numbers:** MTK with the generated Jacobian has no steady-state numbers at N = 1280 and
   above, because those runs timed out while compiling.
+
+### Work-precision
+
+The tolerance is not the accuracy: at the same tolerance, solvers of different order and step
+control reach different errors. So each variant was flown at the tolerances 1e-2 to 1e-9 (in steps
+of about half a decade; at N = 80 also 3e-10 and 1e-10), and its flight time plotted against the
+error it reached:
+
+![Work-precision: flight time against the largest position error at t = 5 s, N = 20 to 2560](docs/work-precision/work_precision.png)
+
+The error is the largest difference of any position coordinate of any mass at t = 5 s from a
+reference: Rodas5P from OrdinaryDiffEq with the Julia kernel at tolerance 1e-12 (it agrees with
+FBDF at 1e-11 to about 4e-9 m at the tip at N = 20). Not the tip alone: a wave along the chain
+travels about 1580 masses in 5 s (1 m × √(k/m) = 316 m/s), so from N = 320 on the tip is still in
+free fall at t = 5 s, which every solver gets nearly exact. Four variants were flown, those of the
+main plot without `julia_kernel_block` (the same Rodas5P and steps as `casadi`) and
+`mtk_fbdf_fd_block` (the same FBDF and steps as `julia_kernel_fbdf_block`). Each flight time is
+steps × time per step, the fastest of 3 flights after the first (20 in the main sweep), one run
+per point, on Julia 1.14.0-rc1 (CasADi from Julia on 1.13.5).
+
+Largest position error at tolerance 1e-6, and flight time [s] at the same error, interpolated
+log-log between the two runs around it (all of it in
+[docs/work-precision/](docs/work-precision/work_precision.md)):
+
+| N | error at tol 1e-6: CasADi / Julia kernel, FBDF / Array kernel, DNordsieckBDF [m] | error | CasADi | Julia kernel, FBDF, block LU | CasADi from Julia, FBDF, block LU | Array kernel, DNordsieckBDF, block LU |
+|---:|---|---:|---:|---:|---:|---:|
+| 20 | 5.6e-5 / 5.7e-5 / 6.2e-4 | 1e-3 | 0.0068 | 0.0039 | 0.0039 | 0.0048 |
+| | | 1e-6 | 0.0258 | 0.0084 | 0.0097 | 0.0093 |
+| 80 | 1.7e-4 / 1.4e-3 / 2.5e-3 | 1e-3 | 0.0288 | 0.0173 | 0.0184 | 0.0261 |
+| | | 1e-6 | 0.122 | 0.0716 | 0.078 | 0.0761 |
+| 320 | 1.3e-5 / 1.2e-4 / 1.2e-4 | 1e-3 | 0.0458 | 0.0385 | 0.0401 | 0.0675 |
+| | | 1e-6 | 0.223 | 0.181 | 0.200 | 0.135 |
+| 1280 | 7.7e-6 / 1.6e-4 / 9.8e-5 | 1e-3 | 0.190 | 0.181 | 0.193 | 0.213 |
+| | | 1e-6 | 0.766 | 0.831 | 0.904 | 0.542 |
+| 2560 | 1.1e-5 / 1.9e-4 / 2.1e-4 | 1e-3 | 0.387 | 0.369 | 0.400 | 0.437 |
+| | | 1e-4 | 0.537 | 0.861 | 0.702 | 0.548 |
+| | | 1e-6 | 1.56 | 1.87 | 1.85 | 1.19 |
+
+- **At tolerance 1e-6 the PR's Rodas5P is the most accurate.** From N = 80 on its error is 8–21
+  times smaller than FBDF's (7.7e-6 against 1.6e-4 m at N = 1280); at N = 20 they are equal. The
+  main tables compare the variants at that tolerance, which favours FBDF and `DNordsieckBDF`.
+- **For the small chains, FBDF stays faster at the same error.** At N = 20 the Julia kernel with
+  FBDF is 1.7–3.1 times faster than the PR's CasADi for errors of 1e-3 to 1e-6, at N = 80 1.7–1.9
+  times.
+- **From N = 320 on, the difference mostly goes away.** At an error of 1e-3 the PR's CasADi and
+  the FBDF variants are within 20 % of each other (0.387 against 0.369 s at N = 2560). At N = 1280
+  and 2560 CasADi is the fastest at the loosest errors (1e-2) and, at N = 2560, between 1e-4 and
+  1e-6 faster than FBDF by 1.2–1.6 times. The main table's 1.5 times in favour of FBDF at N = 2560
+  is the difference in accuracy, not in speed.
+- **`DNordsieckBDF` gains most at tight errors.** Its error at tolerance 1e-6 is like FBDF's from
+  N = 320 on (10 times larger than FBDF's at N = 20), but its cost grows least as the error
+  shrinks: at an error of 1e-6 it is the fastest from N = 320 on, 1.3–1.65 times faster than the
+  PR's CasADi (1.19 against 1.56 s at N = 2560).
+- **The points are noisy at loose tolerances.** There the step counts do not fall steadily as
+  the tolerance grows (rejected steps, and the starting step of 1e-4 s), so a looser tolerance
+  can take longer; the curves are not monotonic above an error of about 1e-3. Each point is one
+  run; the spread of the main sweep's rounds (2–4 %) applies to the time per step, not to this.
+
+To run it (about 35 minutes; the positions of each run go to `output/work-precision/states/`):
+
+```bash
+.venv/bin/python scripts/work_precision.py run    # N = 20 80 320 1280 2560, tolerances 1e-2 to 1e-9
+N=80 TOLS="3e-10 1e-10" .venv/bin/python scripts/work_precision.py run   # the tightest at N = 80
+.venv/bin/python scripts/work_precision.py plot   # output/work-precision/work_precision.png, .md, errors.csv
+```
 
 ### LinearSolve workaround
 
@@ -845,6 +915,7 @@ ROUNDS=1 VARIANTS="casadi_jl_rodas5p casadi_jl_fbdf casadi_jl_rodas5p_block" bin
 ROUNDS=1 N="5 20 80 320" VARIANTS="mtk_rodas5p_block mtk_fbdf_block" bin/bench   # the MTK block-LU ones
 ROUNDS=1 N="5 20 80 320 640 1280" VARIANTS="mtk_fbdf_fd" bin/bench   # MTK without a generated Jacobian, KLU
 .venv/bin/python scripts/table.py   # output/results/table.md, plot.png and (saddle) saddle_plot.png
+.venv/bin/python scripts/work_precision.py run && .venv/bin/python scripts/work_precision.py plot   # see Work-precision
 ```
 
 A C compiler is needed for CasADi. The sweep writes one row per run to `output/results/results.csv` as it
