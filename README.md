@@ -912,6 +912,7 @@ julia --project=saddle saddle/saddle_mtk.jl 20 fbdf      # or rodas5p
 julia +1.13 --project=casadi_jl saddle/saddle_casadi.jl 20 fbdf   # or fbdf_schur, rodas5p, rodas5p_schur
 julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl saddle/data/saddle_gridsize4.yaml fbdf   # the mesh and all parameters from the SymbolicAWEModels files in saddle/data (params of the mesh file, settings.yaml); stops at every 1/sample_freq, as SymbolicAWEModels; add bench for SADDLE_REST, TOL and 5 s without the stops, as bin/bench.py does
 julia --project=saddle saddle/saddle_from_yaml_mtk.jl saddle/data/saddle_gridsize4.yaml fbdf   # the same with the array version of MTK instead of CasADi; the same arguments
+bin/bench_vs_sam   # saddle_from_yaml_mtk.jl against SymbolicAWEModels.jl (../SymbolicAWEModels, or SAM=<checkout>) with empty caches, g = 3 to 5, 3 rounds; see bin/bench_vs_sam --help
 ```
 
 ## Layout
@@ -926,6 +927,7 @@ common/block_factors.jl          the block LU: the factorization and the solves
 common/block_lu.jl               the block LU as a LinearSolve algorithm, used by the three scripts
 vendor/symawe-casadi/            files from the PR, with one change (see vendor/README.md)
 bin/bench, bin/bench.py          the sweep: interleaved runs, one subprocess each
+bin/bench_vs_sam                 saddle_from_yaml_mtk.jl against SymbolicAWEModels.jl, empty caches
 scripts/table.py                 results.csv to table and plot (only the variants in the CSV)
 docs/                            the plot, tables and results.csv of the sweeps reported above
 output/                          sweep output (not in git): results/ and older runs in results.old-*/

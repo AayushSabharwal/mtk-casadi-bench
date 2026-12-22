@@ -463,7 +463,9 @@ for g in 3 4 5; do
     julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl $S/yaml/saddle_gridsize$g.yaml fbdf
 done
 # The array version of MTK, with empty caches: SymbolicAWEModels.jl at 1cdde456 (PR #557), one
-# process per grid size, each with a fresh data directory (no model cache); three rounds
+# process per grid size, each with a fresh data directory (no model cache); three rounds. The
+# script bin/bench_vs_sam does this and prints the summary (SAM=<checkout> bin/bench_vs_sam);
+# by hand, one round:
 export JULIA_OBJCACHE=0
 for g in 3 4 5; do
     D=$(mktemp -d); cp $S/sam/{system,settings}.yaml $S/sam/saddle_gridsize$g.yaml $D/
