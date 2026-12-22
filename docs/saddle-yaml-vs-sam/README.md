@@ -441,6 +441,37 @@ The three take different steps: on this stiff problem the rounding of sums taken
 order changes the step size control. The final positions agree to 8e-6 m, well within the
 tolerance of 0.01.
 
+### With the KernelBackend
+
+The same benchmark with SymbolicAWEModels.jl's `KernelBackend` (one generated kernel per component
+type, an analytical sparse Jacobian with KLU), run with `BACKEND=kernel bin/bench_vs_sam`: same
+setup, three rounds, the means below. The `saddle_from_yaml_mtk.jl` columns are from the same
+session, so they repeat the MTK runs above. Both take 100 steps with 0 rejected for every g, and
+node 5 ends at [1.72884, 1.72884, 2.32534] m at g = 4, as with the `MonolithBackend`.
+
+**Build and first flight with empty caches** [s], and the wall time of the process [s]:
+
+| g | `KernelBackend` | `MonolithBackend` (above) | `saddle_from_yaml_mtk.jl` | wall, `KernelBackend` | wall, `saddle_from_yaml_mtk.jl` |
+|---:|---:|---:|---:|---:|---:|
+| 3 | 44.3 + 0.73 | 49.0 + 0.95 | 1.95 + 1.80 | 49.6 | 8.1 |
+| 4 | 44.3 + 0.73 | 51.0 + 0.98 | 1.93 + 1.78 | 49.8 | 8.0 |
+| 5 | 44.4 + 0.74 | 53.5 + 0.97 | 1.96 + 1.78 | 50.3 | 8.1 |
+
+**Flight of 5 s** [ms]:
+
+| g | `KernelBackend` (best of 5) | `MonolithBackend` (above) | `saddle_from_yaml_mtk.jl` (best of 20) | ratio to `KernelBackend` |
+|---:|---:|---:|---:|---:|
+| 3 | 0.568 | 0.457 | 0.170 | 3.3 |
+| 4 | 1.095 | 1.085 | 0.310 | 3.5 |
+| 5 | 1.883 | 2.380 | 0.530 | 3.6 |
+
+- With empty caches, the `KernelBackend` builds in 44 s, 5 to 9 s less than the `MonolithBackend`,
+  and the same for every g: its kernels are compiled per component type, not per model. Nearly all
+  of it is still compile time (43.8 s at g = 4), against 1.9 s for the MTK script.
+- Its flights are 24 % slower than those of the `MonolithBackend` at g = 3, the same at g = 4 and
+  21 % faster at g = 5. The MTK script is 3.3 to 3.6 times faster than the `KernelBackend`.
+- Between the rounds the builds differ by at most 0.4 s and the flights by at most 4 %.
+
 ## Reproduce
 
 ```bash
@@ -464,8 +495,8 @@ for g in 3 4 5; do
 done
 # The array version of MTK, with empty caches: SymbolicAWEModels.jl at 1cdde456 (PR #557), one
 # process per grid size, each with a fresh data directory (no model cache); three rounds. The
-# script bin/bench_vs_sam does this and prints the summary (SAM=<checkout> bin/bench_vs_sam);
-# by hand, one round:
+# script bin/bench_vs_sam does this and prints the summary (SAM=<checkout> bin/bench_vs_sam;
+# BACKEND=kernel for the KernelBackend); by hand, one round:
 export JULIA_OBJCACHE=0
 for g in 3 4 5; do
     D=$(mktemp -d); cp $S/sam/{system,settings}.yaml $S/sam/saddle_gridsize$g.yaml $D/

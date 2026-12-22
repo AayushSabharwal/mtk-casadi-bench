@@ -19,9 +19,11 @@
 #   GRID           grid sizes (default "3 4 5", the only mesh files there are)
 #   ROUNDS         default 3
 #   PRESTRETCH     true (default) or false: the prestretch of the mesh files
+#   BACKEND        the backend of SymbolicAWEModels.jl: monolith (default) or kernel
 #   JULIA_CHANNEL  juliaup channel for both (default 1.14+opt)
 # for example
 #   ROUNDS=1 GRID=4 bin/bench_vs_sam
+#   BACKEND=kernel bin/bench_vs_sam
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -38,6 +40,8 @@ GRID=${GRID:-3 4 5}
 ROUNDS=${ROUNDS:-3}
 PRESTRETCH=${PRESTRETCH:-true}
 JULIA_CHANNEL=${JULIA_CHANNEL:-1.14+opt}
+export BACKEND=${BACKEND:-monolith}
+[[ $BACKEND == monolith || $BACKEND == kernel ]] || { echo "BACKEND must be monolith or kernel" >&2; exit 2; }
 [[ $PRESTRETCH == true || $PRESTRETCH == false ]] || { echo "PRESTRETCH must be true or false" >&2; exit 2; }
 [[ -f $SAM/data/saddle_form/system.yaml ]] || { echo "$SAM has no data/saddle_form/system.yaml" >&2; exit 2; }
 export JULIA_OBJCACHE=0
@@ -60,7 +64,7 @@ sam_commit=$(git -C "$SAM" rev-parse --short HEAD)
 workload=$(grep -s precompile_workload "$SAM/LocalPreferences.toml" || echo "precompile_workload not set")
 {
     echo "Julia $julia_version ($JULIA_CHANNEL), JULIA_OBJCACHE=0, prestretch: $PRESTRETCH"
-    echo "SymbolicAWEModels.jl $sam_commit ($SAM), $workload"
+    echo "SymbolicAWEModels.jl $sam_commit ($SAM), $workload, backend: $BACKEND"
     echo "mtk-casadi-bench $(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo ', with local changes')"
 } | tee "$out/setup.txt"
 

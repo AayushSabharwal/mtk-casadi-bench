@@ -10,6 +10,9 @@
 # and `PRESTRETCH`; the data directory holds system.yaml, settings.yaml and saddle_gridsize<g>.yaml:
 #
 #     julia +1.13 --project=<SymbolicAWEModels.jl> saddle/sam_saddle_bench.jl <data directory> 3 4 5
+#
+# The environment variable BACKEND (monolith, the default, or kernel) sets the backend of the
+# models, with default_backend!.
 
 t_start = time()
 using LinearAlgebra, YAML
@@ -90,5 +93,10 @@ function main(dir, grids)
     end
 end
 
+let backend = get(ENV, "BACKEND", "monolith")
+    backend in ("monolith", "kernel") || error("BACKEND must be monolith or kernel")
+    default_backend!(backend == "kernel" ? KernelBackend() : MonolithBackend())
+    println("backend: ", nameof(typeof(default_backend())))
+end
 main(ARGS[1], parse.(Int, ARGS[2:end]))
 println("total: ", round(time() - t_start; digits = 1), " s")
