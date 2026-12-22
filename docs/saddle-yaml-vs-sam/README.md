@@ -223,6 +223,46 @@ ran alternately; all columns are the mean of two runs.
   confirmed. This code is new for each model, so the workload cannot cover it.
 - The change is not kept: the branch still uses `FullSpecialize`.
 
+### KernelBackend
+
+All runs above use the default `MonolithBackend`, which generates one function for the whole model. The
+`KernelBackend` of SymbolicAWEModels.jl generates one kernel per component type. Both on the branch
+`sysstate-out-of-type-params` (14b9b295), Julia 1.14.0-rc1 (`1.14+opt`), precompile workload on, code
+cache off (`JULIA_OBJCACHE=0`) except for "both caches". The two backends ran alternately; "no caches"
+is one run, the other columns are the mean of two.
+
+**Build and first flight** [s]:
+
+| | no caches, Monolith | no caches, Kernel | model cache, Monolith | model cache, Kernel | both caches, Monolith | both caches, Kernel |
+|---|---:|---:|---:|---:|---:|---:|
+| `using` | 4.7 | 4.7 | 5.2 | 4.8 | 3.1 | 3.0 |
+| g = 3 | 12.2 + 0.81 | 10.9 + 0.03 | 10.5 + 0.83 | 8.7 + 0.62 | 4.9 + 0.24 | 4.6 + 0.12 |
+| g = 4 | 3.9 + 0.68 | 1.9 + 0.01 | 3.4 + 0.73 | 1.2 + 0.35 | 1.1 + 0.14 | 0.2 + 0.04 |
+| g = 5 | 8.1 + 0.70 | 2.2 + 0.01 | 5.8 + 0.70 | 1.2 + 0.29 | 2.2 + 0.14 | 0.3 + 0.04 |
+| wall time of the process | 33.6 | 21.6 | 28.9 | 18.6 | 13.3 | 9.7 |
+
+- A further model is much cheaper with the `KernelBackend`: about 1.5 s for build and first flight
+  instead of 4 to 6.5 s with the model cache, and about 0.3 s instead of 1.2 to 2.3 s with both
+  caches. It hardly grows from g = 4 to 5, since the kernels are compiled per component type and not
+  per model.
+- The first model of a process gains less: its build still takes 8.7 s with the model cache and 4.6
+  s with both caches.
+
+**Flight of 5 s**, the mean over four processes of the best of five flights:
+
+| g | states | Monolith | Kernel | Kernel / Monolith |
+|---:|---:|---:|---:|---:|
+| 3 | 30 | 0.63 ms | 0.81 ms | 1.28 |
+| 4 | 78 | 1.40 ms | 1.51 ms | 1.08 |
+| 5 | 150 | 3.01 ms | 2.52 ms | 0.84 |
+
+- Both backends take the same 100 steps to the same final positions. The flights compare the
+  defaults of the backends, not the generated code alone: the `KernelBackend` uses an analytical,
+  sparse Jacobian with KLU, the `MonolithBackend` a dense one by finite differences.
+- Not measured: the `KernelBackend` without the change of this branch, so it is open how much of the
+  gain needs it. On this branch, 3 of the 5 failing checks of `test_getter_allocations.jl` are for
+  the `KernelBackend`.
+
 ## Reproduce
 
 ```bash
@@ -240,6 +280,7 @@ julia +1.13 --project=$SAM saddle/sam_saddle_bench.jl $S/sam 3 4 5   # model cac
 # model cache, and an empty or filled directory as code cache:
 JULIA_OBJCACHE_PATH=$(mktemp -d) julia +1.14+opt --project=$SAM saddle/sam_saddle_bench.jl $S/sam 3 4 5
 JULIA_OBJCACHE=0 julia +1.14+opt --project=$SAM saddle/sam_saddle_bench.jl $S/sam 3 4 5   # no code cache
+# KernelBackend: call SymbolicAWEModels.default_backend!(KernelBackend()) before `main` in the script
 for g in 3 4 5; do
     julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl $S/yaml/saddle_gridsize$g.yaml fbdf
 done
