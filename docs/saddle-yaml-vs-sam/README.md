@@ -93,10 +93,35 @@ saddle form.
 - The first build in a process falls from 73 to 14 s with the model cache, and from 113 to 18 s
   without it.
 - The later mesh sizes gain nothing: each new model still costs 10 to 14 s with the model cache,
-  nearly all of it compile time. How much of that is solver code is not measured.
+  nearly all of it compile time. The next section shows where it goes.
 - The price is the precompilation, 3 min 39 s after a change of the source, and a package image of
   369 instead of 9 MB.
 - The flights take the same time, with the same steps and final positions.
+
+### Where the time of a further model goes
+
+The g = 4 build and first flight after g = 3 in the same process, with the workload on and the
+model cache present. The inference times are from `@snoop_inference` (SnoopCompileCore 3.1.3), the
+full compile times (inference and code generation) from a separate run with
+`--trace-compile-timing`. "Generated function" means that a `RuntimeGeneratedFunction` appears in
+the signature.
+
+| signature depends on | inference, build | full compile, build | full compile, first flight |
+|---|---:|---:|---:|
+| model size only | 4.35 s | 6.6 s | 0.03 s |
+| generated function (with or without size) | 0.82 s | 3.8 s | 1.1 s |
+| neither | 0.22 s | 0.07 s | 0.25 s |
+| total | 5.4 s | 10.5 s | 1.4 s |
+
+- Most of the time goes to the model size, not to the solver. Only one type parameter of
+  `SymbolicAWEModel` changes from g = 3 to g = 4: `SysState{13, 1, 0, 0, 0, 0, 0, 16, 0, Float64}`
+  becomes `SysState{25, 1, 0, 0, 0, 0, 0, 36, 0, Float64}`. `init!` is compiled again for it, which
+  alone takes 5.7 s.
+- About 1.8 s of the 5.4 s of inference is code of the `KernelBackend`, although the model runs on
+  the `MonolithBackend`.
+- Making the solver independent of the generated function (`SciMLBase.AutoSpecialize`) could save at
+  most about 4.9 s, probably less: part of that code also depends on the model size.
+- No fix has been tested yet.
 
 ## SymbolicAWEModels.jl on Julia 1.14
 
