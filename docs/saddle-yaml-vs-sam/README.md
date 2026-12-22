@@ -259,9 +259,27 @@ is one run, the other columns are the mean of two.
 - Both backends take the same 100 steps to the same final positions. The flights compare the
   defaults of the backends, not the generated code alone: the `KernelBackend` uses an analytical,
   sparse Jacobian with KLU, the `MonolithBackend` a dense one by finite differences.
-- Not measured: the `KernelBackend` without the change of this branch, so it is open how much of the
-  gain needs it. On this branch, 3 of the 5 failing checks of `test_getter_allocations.jl` are for
-  the `KernelBackend`.
+- On this branch, 3 of the 5 failing checks of `test_getter_allocations.jl` are for the
+  `KernelBackend`.
+
+**With and without the change of the branch.** The `KernelBackend` on 02e173bd, whose `src/` is that of
+`origin/main` 3ff3f243 ("`main`" in the table), and on the branch, run alternately with the same setup.
+"No caches" is one run, the other columns are the mean of two. Build and first flight [s]:
+
+| | no caches, `main` | no caches, branch | model cache, `main` | model cache, branch | both caches, `main` | both caches, branch |
+|---|---:|---:|---:|---:|---:|---:|
+| `using` | 4.6 | 4.6 | 4.7 | 4.7 | 3.1 | 3.2 |
+| g = 3 | 10.5 + 0.03 | 10.4 + 0.03 | 8.5 + 0.54 | 8.3 + 0.52 | 4.9 + 0.10 | 4.7 + 0.15 |
+| g = 4 | 6.0 + 0.03 | 1.8 + 0.01 | 5.0 + 0.30 | 1.1 + 0.29 | 2.2 + 0.06 | 0.3 + 0.04 |
+| g = 5 | 5.8 + 0.03 | 2.0 + 0.01 | 5.1 + 0.33 | 1.1 + 0.30 | 2.2 + 0.05 | 0.4 + 0.05 |
+| wall time of the process | 29.0 | 20.7 | 25.9 | 17.7 | 13.9 | 10.0 |
+
+- The `KernelBackend` needs the change to be fast: with the model cache, build and first flight of a
+  further model take 5.4 s without it and 1.4 s with it, and 2.3 and about 0.4 s with both caches.
+- The first model of a process does not gain from the change: about 9 s with the model cache either way.
+- The flights are 3 to 5 % slower with the change: 0.83 instead of 0.78 ms (g = 3), 1.50 instead of
+  1.46 ms (g = 4) and 2.51 instead of 2.44 ms (g = 5), the mean over four processes of the best of
+  five, with the same steps and final positions.
 
 ## Reproduce
 
