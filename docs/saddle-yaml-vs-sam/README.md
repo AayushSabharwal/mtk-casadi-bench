@@ -163,7 +163,7 @@ the cache switched off (next section).
 
 The branch
 [`sysstate-out-of-type-params`](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/tree/sysstate-out-of-type-params)
-of SymbolicAWEModels.jl (14b9b295) removes the type of the `SysState`, and with it the model size,
+of SymbolicAWEModels.jl (c838037d) removes the type of the `SysState`, and with it the model size,
 from the type parameters of `SymbolicAWEModel`. The loops over the columns of the `SysState` take it
 as an argument of its own instead. It is compared with its parent 02e173bd, whose `src/` is that of
 `origin/main` 3ff3f243 ("`main`" in the table). Julia 1.14.0-rc1 (`1.14+opt`), precompile workload on,
@@ -228,7 +228,7 @@ ran alternately; all columns are the mean of two runs.
 
 All runs above use the default `MonolithBackend`, which generates one function for the whole model. The
 `KernelBackend` of SymbolicAWEModels.jl generates one kernel per component type. Both on the branch
-`sysstate-out-of-type-params` (14b9b295), Julia 1.14.0-rc1 (`1.14+opt`), precompile workload on, code
+`sysstate-out-of-type-params` (c838037d), Julia 1.14.0-rc1 (`1.14+opt`), precompile workload on, code
 cache off (`JULIA_OBJCACHE=0`) except for "both caches". The two backends ran alternately; "no caches"
 is one run, the other columns are the mean of two.
 
@@ -284,14 +284,14 @@ is one run, the other columns are the mean of two.
 
 ### The state copy without allocations
 
-The next change on the branch `sysstate-out-of-type-params` (573de27e) removes the allocations. The
+The next change on the branch `sysstate-out-of-type-params` (601b69e8) removes the allocations. The
 type of the `SysState` is not known from the type of the model any more, so passing it on is a dynamic
 dispatch, and that copies each immutable argument to the heap. `InplaceGetter`, `KernelStateGetter` and
 `ReaderGroup` are now mutable structs with `const` fields, which are on the heap already, and the getter
 of the `MonolithBackend` dispatches once per call instead of once per quantity. All 10 checks of
 `test_getter_allocations.jl` pass. The rest of the test suite was not run on this commit.
 
-02e173bd ("`main`"), 14b9b295 ("first commit") and 573de27e ("without allocations"), run alternately.
+02e173bd ("`main`"), c838037d ("first commit") and 601b69e8 ("without allocations"), run alternately.
 Julia 1.14.0-rc1 (`1.14+opt`), precompile workload on, model cache present, code cache off
 (`JULIA_OBJCACHE=0`), CPU in performance mode; the mean of three runs.
 
