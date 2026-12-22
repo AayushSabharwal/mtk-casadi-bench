@@ -750,7 +750,8 @@ a core):
 
 At tolerance 1e-8, node 5 agrees with SymbolicAWEModels.jl to the six digits it prints, for both
 values of `prestretch`. SymbolicAWEModels.jl's time is the best of five flights, each of a
-freshly built model loaded from its cache; its first build takes 75 s.
+freshly built model loaded from its cache; its first build takes 75 s
+(14 s with its precompile workload on).
 
 MTK with the generated Jacobian is left out: at g = 10 it took 52 s for build and first solve
 (6.6 + 45.7 s), against 5.6 s without, for the same time per step.
@@ -863,7 +864,8 @@ With the default `SADDLE_REST=prestretch` (rest lengths 0.98 times the start len
 `saddle/saddle_from_yaml.jl` and SymbolicAWEModels.jl's `examples/saddle_form.jl` take the same
 100 steps to the same final positions, but the flight of 5 s is 2.7 to 4.3 times faster with
 CasADi from Julia (0.41 against 1.43 ms at g = 4), and a run takes 13 s in all, against 115 s for
-g = 3 to 5 in SymbolicAWEModels.jl with its model cache present (168 s without it). See
+g = 3 to 5 in SymbolicAWEModels.jl with its model cache present (168 s without it).
+With its precompile workload on, which is off by default, these are 52 and 68 s. See
 [docs/saddle-yaml-vs-sam/](docs/saddle-yaml-vs-sam/README.md) and the script
 [saddle/sam_saddle_bench.jl](saddle/sam_saddle_bench.jl).
 

@@ -20,6 +20,10 @@ and `world_frame_damping` per unit mass. Both use the settings of `settings.yaml
   SymbolicAWEModels.jl were measured again the same day, after a fix of the script: it had
   inferred most of the first build before starting the clock (74.8 instead of 117.0 s at g = 3
   without the model cache, 35.0 instead of 75.1 s with it).
+- SymbolicAWEModels.jl has a PrecompileTools workload, which its `LocalPreferences.toml.default`
+  switches off (`precompile_workload = false`). It was off for all runs, except where a table says
+  "workload on". Those runs, and a repeat of the runs without it, are from later the same day, on
+  02e173bd, whose `src/` is that of 3ff3f243.
 - Both read copies of the mesh files with `prestretch: false` changed to `true`; the meshes and
   `settings.yaml` of [saddle/data/](../../saddle/data/) and of SymbolicAWEModels.jl's
   `data/saddle_form/` are the same apart from that line.
@@ -58,22 +62,49 @@ functions and the problem:
 - In SymbolicAWEModels.jl, 87 to 100 % of each first build and first flight is compile time.
 - A later build in the same process takes SymbolicAWEModels.jl 0.06, 0.09 and 0.22 s (g = 3, 4,
   5), with the model loaded from its cache.
-- With the model cache present, SymbolicAWEModels.jl still needs 75 s at g = 3 in a new process:
-  most of its cost is compiling its pipeline once per process, and each further mesh size adds
-  10 to 13 s. Where this time goes is in
+- With the model cache present but the precompile workload off, SymbolicAWEModels.jl still needs
+  75 s at g = 3 in a new process: most of its cost is compiling its pipeline once per process, and
+  each further mesh size adds 10 to 13 s. The workload removes most of the first part, see the next
+  section. Where this time goes is in
   [SymbolicAWEModels.jl#562](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/issues/562).
 - The build of `saddle_from_yaml.jl` includes CasADi's C code generation and compile, and does not
   grow from g = 3 to 5.
 - The flight of SymbolicAWEModels.jl grows faster with g than that of the CasADi kernel with KLU,
   so the ratio grows from 2.7 to 4.3.
-- Not counted: precompiling SymbolicAWEModels.jl after a change of its source (23 s here).
+- Not counted: precompiling SymbolicAWEModels.jl after a change of its source (23 s here, 3 min 39 s
+  with the workload on).
+
+## With the precompile workload
+
+The same runs of SymbolicAWEModels.jl on Julia 1.13.5 with `precompile_workload = true` in its
+`LocalPreferences.toml`. The workload builds, initialises and steps small kite models, not the
+saddle form.
+
+**Build and first flight** [s]:
+
+| | no model cache, workload off | no model cache, workload on | model cache, workload off | model cache, workload on (two runs) |
+|---|---:|---:|---:|---:|
+| `using` | 8.8 | 10.0 | 8.7 | 9.9, 9.9 |
+| g = 3 | 113.3 + 2.5 | 18.5 + 1.2 | 73.3 + 2.5 | 13.8 + 1.1, 13.6 + 1.5 |
+| g = 4 | 13.7 + 1.1 | 14.1 + 1.1 | 9.7 + 1.2 | 9.8 + 1.1, 9.9 + 1.1 |
+| g = 5 | 18.2 + 1.2 | 18.0 + 1.1 | 13.0 + 1.2 | 12.7 + 1.1, 12.6 + 1.2 |
+| wall time of the process | 163 | 68 | 112 | 52, 53 |
+
+- The first build in a process falls from 73 to 14 s with the model cache, and from 113 to 18 s
+  without it.
+- The later mesh sizes gain nothing: each new model still costs 10 to 14 s with the model cache,
+  nearly all of it compile time. How much of that is solver code is not measured.
+- The price is the precompilation, 3 min 39 s after a change of the source, and a package image of
+  369 instead of 9 MB.
+- The flights take the same time, with the same steps and final positions.
 
 ## SymbolicAWEModels.jl on Julia 1.14
 
 The same runs of SymbolicAWEModels.jl (`origin/main` 3ff3f243) on Julia 1.14.0-rc1 (juliaup
 channel `1.14+opt`), with and without its on-disk cache of compiled code (`JULIA_OBJCACHE_PATH`;
 "code cache" below), on the same day and machine. `saddle_from_yaml.jl` stays on Julia 1.13.5:
-CasADiNative.jl does not support 1.14 yet. One process per column, for g = 3, 4 and 5 in turn.
+CasADiNative.jl does not support 1.14 yet. One process per column, for g = 3, 4 and 5 in turn. The
+precompile workload was off in all columns; 1.14 with the workload on is not measured.
 
 **Build and first flight** [s]:
 
