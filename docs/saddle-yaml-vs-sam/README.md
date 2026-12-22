@@ -121,7 +121,8 @@ the signature.
   the `MonolithBackend`.
 - Making the solver independent of the generated function (`SciMLBase.AutoSpecialize`) could save at
   most about 4.9 s, probably less: part of that code also depends on the model size.
-- No fix has been tested yet.
+- A first fix is tested on Julia 1.14, see
+  [the size out of the type](#the-size-out-of-the-type) below.
 
 ## SymbolicAWEModels.jl on Julia 1.14
 
@@ -129,7 +130,12 @@ The same runs of SymbolicAWEModels.jl (`origin/main` 3ff3f243) on Julia 1.14.0-r
 channel `1.14+opt`), with and without its on-disk cache of compiled code (`JULIA_OBJCACHE_PATH`;
 "code cache" below), on the same day and machine. `saddle_from_yaml.jl` stays on Julia 1.13.5:
 CasADiNative.jl does not support 1.14 yet. One process per column, for g = 3, 4 and 5 in turn. The
-precompile workload was off in all columns; 1.14 with the workload on is not measured.
+precompile workload was off in all columns; for 1.14 with the workload on see the next section.
+
+Julia 1.14 keeps a code cache in `~/.julia/cache` by default; only `JULIA_OBJCACHE=0` switches it
+off. The runs of the columns "no cache" and "model cache" did not record whether it was off, so they
+may have used a partly filled one: their first flights at g = 5 take 0.1 to 0.2 s, against 0.7 s with
+the cache switched off (next section).
 
 **Build and first flight** [s]:
 
@@ -152,6 +158,39 @@ precompile workload was off in all columns; 1.14 with the workload on is not mea
 - The flights are the same as on 1.13.5: 0.56 to 0.59 ms (g = 3), 1.33 to 1.44 ms (g = 4) and
   2.95 ms (g = 5), with the same steps and final positions.
 
+### The size out of the type
+
+The branch
+[`sysstate-out-of-type-params`](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/tree/sysstate-out-of-type-params)
+of SymbolicAWEModels.jl (14b9b295) removes the type of the `SysState`, and with it the model size,
+from the type parameters of `SymbolicAWEModel`. The loops over the columns of the `SysState` take it
+as an argument of its own instead. It is compared with its parent 02e173bd, whose `src/` is that of
+`origin/main` 3ff3f243 ("`main`" in the table). Julia 1.14.0-rc1 (`1.14+opt`), precompile workload on,
+code cache off (`JULIA_OBJCACHE=0`) except for "both caches". The columns "model cache" are the mean of
+two runs, the others one run.
+
+**Build and first flight** [s]:
+
+| | no caches, `main` | no caches, branch | model cache, `main` | model cache, branch | both caches, `main` | both caches, branch |
+|---|---:|---:|---:|---:|---:|---:|
+| `using` | 4.7 | 4.7 | 4.7 | 4.6 | 3.0 | 3.0 |
+| g = 3 | 11.9 + 1.0 | 11.8 + 1.0 | 9.4 + 0.8 | 9.2 + 0.8 | 4.9 + 0.2 | 4.9 + 0.2 |
+| g = 4 | 8.9 + 0.8 | 3.8 + 0.7 | 6.5 + 0.7 | 2.9 + 0.8 | 2.5 + 0.1 | 0.9 + 0.3 |
+| g = 5 | 13.9 + 0.7 | 8.5 + 0.7 | 10.3 + 0.7 | 6.3 + 0.7 | 3.8 + 0.1 | 1.9 + 0.1 |
+| wall time of the process | 43.9 | 33.3 | 35.1 | 27.1 | 16.5 | 12.8 |
+
+- A further model builds in 2.9 instead of 6.5 s (g = 4) and 6.3 instead of 10.3 s (g = 5) with the
+  model cache, and in 0.9 and 1.9 s with both caches.
+- The first model of a process gains nothing. Why the workload does not cover more of it is not known.
+- The flights are 4 to 5 % slower: 0.62 instead of 0.59 ms (g = 3), 1.40 instead of 1.34 ms (g = 4)
+  and 3.09 instead of 2.94 ms (g = 5), means of the two runs with the model cache, with the same steps
+  and final positions.
+- The branch is not ready to merge. Of 157 checks in 7 test files, 5 fail, all in
+  `test_getter_allocations.jl`, which passes on `main`: the state copy allocates 368 B per call
+  (`MonolithBackend`) or 1168 B (`KernelBackend`) instead of 0, and `sync_params!` 32 B instead of 0
+  (`KernelBackend`). The rest of the test suite was not run.
+- With the workload on, precompiling the package takes about 2 min on 1.14, on both.
+
 ## Reproduce
 
 ```bash
@@ -168,6 +207,7 @@ julia +1.13 --project=$SAM saddle/sam_saddle_bench.jl $S/sam 3 4 5   # model cac
 # Julia 1.14 (SymbolicAWEModels.jl instantiated for it), each with a fresh copy of $S/sam for no
 # model cache, and an empty or filled directory as code cache:
 JULIA_OBJCACHE_PATH=$(mktemp -d) julia +1.14+opt --project=$SAM saddle/sam_saddle_bench.jl $S/sam 3 4 5
+JULIA_OBJCACHE=0 julia +1.14+opt --project=$SAM saddle/sam_saddle_bench.jl $S/sam 3 4 5   # no code cache
 for g in 3 4 5; do
     julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl $S/yaml/saddle_gridsize$g.yaml fbdf
 done
