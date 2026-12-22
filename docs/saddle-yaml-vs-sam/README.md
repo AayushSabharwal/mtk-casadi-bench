@@ -186,10 +186,11 @@ two runs, the others one run.
 - The flights are 4 to 5 % slower: 0.62 instead of 0.59 ms (g = 3), 1.40 instead of 1.34 ms (g = 4)
   and 3.09 instead of 2.94 ms (g = 5), means of the two runs with the model cache, with the same steps
   and final positions.
-- The branch is not ready to merge. Of 157 checks in 7 test files, 5 fail, all in
+- Of 157 checks in 7 test files, 5 fail, all in
   `test_getter_allocations.jl`, which passes on `main`: the state copy allocates 368 B per call
   (`MonolithBackend`) or 1168 B (`KernelBackend`) instead of 0, and `sync_params!` 32 B instead of 0
-  (`KernelBackend`). The rest of the test suite was not run.
+  (`KernelBackend`). The rest of the test suite was not run. A later commit fixes these, see
+  [the state copy without allocations](#the-state-copy-without-allocations) below.
 - With the workload on, precompiling the package takes about 2 min on 1.14, on both.
 
 ### AutoSpecialize
@@ -259,8 +260,8 @@ is one run, the other columns are the mean of two.
 - Both backends take the same 100 steps to the same final positions. The flights compare the
   defaults of the backends, not the generated code alone: the `KernelBackend` uses an analytical,
   sparse Jacobian with KLU, the `MonolithBackend` a dense one by finite differences.
-- On this branch, 3 of the 5 failing checks of `test_getter_allocations.jl` are for the
-  `KernelBackend`.
+- At this commit, 3 of the 5 failing checks of `test_getter_allocations.jl` are for the
+  `KernelBackend`; a later commit fixes them, see the next section.
 
 **With and without the change of the branch.** The `KernelBackend` on 02e173bd, whose `src/` is that of
 `origin/main` 3ff3f243 ("`main`" in the table), and on the branch, run alternately with the same setup.
@@ -280,6 +281,53 @@ is one run, the other columns are the mean of two.
 - The flights are 3 to 5 % slower with the change: 0.83 instead of 0.78 ms (g = 3), 1.50 instead of
   1.46 ms (g = 4) and 2.51 instead of 2.44 ms (g = 5), the mean over four processes of the best of
   five, with the same steps and final positions.
+
+### The state copy without allocations
+
+The next change on the branch `sysstate-out-of-type-params` (573de27e) removes the allocations. The
+type of the `SysState` is not known from the type of the model any more, so passing it on is a dynamic
+dispatch, and that copies each immutable argument to the heap. `InplaceGetter`, `KernelStateGetter` and
+`ReaderGroup` are now mutable structs with `const` fields, which are on the heap already, and the getter
+of the `MonolithBackend` dispatches once per call instead of once per quantity. All 10 checks of
+`test_getter_allocations.jl` pass. The rest of the test suite was not run on this commit.
+
+02e173bd ("`main`"), 14b9b295 ("first commit") and 573de27e ("without allocations"), run alternately.
+Julia 1.14.0-rc1 (`1.14+opt`), precompile workload on, model cache present, code cache off
+(`JULIA_OBJCACHE=0`), CPU in performance mode; the mean of three runs.
+
+**Build and first flight** [s]:
+
+| | Monolith, `main` | Monolith, first commit | Monolith, without allocations | Kernel, `main` | Kernel, first commit | Kernel, without allocations |
+|---|---:|---:|---:|---:|---:|---:|
+| g = 3 | 9.2 + 0.8 | 9.5 + 0.8 | 9.4 + 0.8 | 8.6 + 0.6 | 8.4 + 0.5 | 8.0 + 0.5 |
+| g = 4 | 6.7 + 0.7 | 2.9 + 0.7 | 3.0 + 0.7 | 4.8 + 0.3 | 1.1 + 0.3 | 0.7 + 0.3 |
+| g = 5 | 9.9 + 0.7 | 6.2 + 0.7 | 6.6 + 0.7 | 5.0 + 0.3 | 1.1 + 0.3 | 0.8 + 0.3 |
+| wall time of the process | 34.4 | 27.1 | 27.6 | 25.8 | 17.9 | 16.6 |
+
+**Flight of 5 s** [ms], the mean over three processes of the best of five flights:
+
+| g | Monolith, `main` | Monolith, first commit | Monolith, without allocations | Kernel, `main` | Kernel, first commit | Kernel, without allocations |
+|---:|---:|---:|---:|---:|---:|---:|
+| 3 | 0.62 | 0.62 | 0.60 | 0.77 | 0.82 | 0.78 |
+| 4 | 1.37 | 1.39 | 1.43 | 1.48 | 1.51 | 1.46 |
+| 5 | 2.95 | 2.99 | 3.03 | 2.46 | 2.53 | 2.51 |
+
+- `KernelBackend`: a further model now takes about 1.0 s for build and first flight, instead of 1.4 s
+  with the first commit and 5.2 s on `main`.
+- `MonolithBackend`: the builds of g = 4 and 5 take 0.2 to 0.3 s longer than with the first commit, and
+  the flights do not get faster.
+- Compared with `main`, the flights at g = 5 are 2 to 3 % slower with both backends, in every run. At
+  g = 3 and 4 the differences are about as large as the scatter between the runs. The steps and final
+  positions are the same.
+- A model file serialized with the first commit does not load any more. There is a warning, the model is
+  rebuilt and its file overwritten.
+
+**The alternative: `SysState` without sizes.** A version of KiteUtils whose `SysState` has plain
+`Vector` columns, so that its type is the same for all models, was tested with 02e173bd and two small
+edits in SymbolicAWEModels.jl. It gives about the same gain: a process takes 27.0 s with the
+`MonolithBackend` and 17.3 s with the `KernelBackend`, against 26.3 and 17.5 s with the first commit in
+the same session (mean of two runs). It would be a breaking change of KiteUtils. It is not pursued, and
+the tests of SymbolicAWEModels.jl were not completed with it.
 
 ## Reproduce
 
