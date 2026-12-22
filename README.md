@@ -654,6 +654,7 @@ for the chain, and the block LU does not apply, so all variants use KLU.
 | MTK | `saddle/saddle_mtk.jl`: `mtkcompile`, no generated Jacobian: sparse finite differences on MTK's pattern, as `mtk_fbdf_fd` |
 | MTK, DAE | the same system as MTK's `DAEProblem` (residual du - f(u)), solved with `DNordsieckBDF` and KLU; the diagonal of ∂F/∂(du) is added to MTK's pattern, which covers ∂F/∂u only |
 | CasADi from Julia, YAML mesh | `saddle/saddle_from_yaml.jl`: the same as `saddle/saddle_casadi.jl`, with the mesh read from `saddle/data/saddle_gridsize<g>.yaml` (copied from SymbolicAWEModels.jl; g = 3, 4 and 5 only), run with the option `bench`, which keeps the rest lengths, tolerance and duration of the other saddle rows |
+| MTK array, YAML mesh | `saddle/saddle_from_yaml_mtk.jl`: the same files and options as `saddle/saddle_from_yaml.jl`, with the array version of MTK instead of CasADi, as `mtk/chain_mtk_array.jl`: two array equations whose right-hand side is a registered Julia kernel that walks the springs, its Jacobian from ForwardDiff per spring; Julia 1.14, in the `saddle` project |
 
 **The YAML mode.** Without `bench`, `saddle/saddle_from_yaml.jl` flies the model of
 SymbolicAWEModels.jl's `examples/saddle_form.jl`, with every value from the files in
@@ -672,6 +673,9 @@ a core):
 | | `saddle_from_yaml.jl` | 117, 3 rejected | [1.751228781, 1.751228781, 1.394758734] | 0.62 ms |
 | `true` (0.98 times the start length) | SymbolicAWEModels.jl | 100, 0 rejected | [1.728879, 1.728879, 2.325285] | 1.50 ms |
 | | `saddle_from_yaml.jl` | 100, 0 rejected | [1.728879116, 1.728879116, 2.325284634] | 0.40 ms |
+
+`saddle_from_yaml_mtk.jl` gives the same steps and the same final positions to all nine digits
+as `saddle_from_yaml.jl` (g = 3 to 5, FBDF and Rodas5P, with and without `bench`).
 
 At tolerance 1e-8, node 5 agrees with SymbolicAWEModels.jl to the six digits it prints, for both
 values of `prestretch`. SymbolicAWEModels.jl's time is the best of five flights, each of a
@@ -899,6 +903,7 @@ julia --project=saddle saddle/saddle_kernel.jl 20 fbdf   # grid size 20; or fbdf
 julia --project=saddle saddle/saddle_mtk.jl 20 fbdf      # or rodas5p
 julia +1.13 --project=casadi_jl saddle/saddle_casadi.jl 20 fbdf   # or fbdf_schur, rodas5p, rodas5p_schur
 julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl saddle/data/saddle_gridsize4.yaml fbdf   # the mesh and all parameters from the SymbolicAWEModels files in saddle/data (params of the mesh file, settings.yaml); stops at every 1/sample_freq, as SymbolicAWEModels; add bench for SADDLE_REST, TOL and 5 s without the stops, as bin/bench.py does
+julia --project=saddle saddle/saddle_from_yaml_mtk.jl saddle/data/saddle_gridsize4.yaml fbdf   # the same with the array version of MTK instead of CasADi; the same arguments
 ```
 
 ## Layout
