@@ -6,8 +6,8 @@
 # settings file (settings.yaml) and the default mesh (saddle_gridsize4.yaml). From a mesh file
 # saddle_gridsize<g>.yaml come the nodes (start position, fixed or not, and mass, `params.mass` if
 # not given), the springs (pairs of nodes) and in its `params`:
-#   unit_stiffness [N], unit_damping [Ns]: divided by each spring's current length, as in
-#       SymbolicAWEModels.jl (saddle/mesh.jl divides them by the rest length);
+#   unit_stiffness [N], unit_damping [Ns]: divided by each spring's rest length, as in
+#       SymbolicAWEModels.jl since its PR #557 and in saddle/mesh.jl;
 #   rest_length [m] of every spring, or with `prestretch: true` 0.98 times each spring's start
 #       length (Saddle() in saddle/mesh.jl);
 #   mass [kg] of a node that gives none; world_frame_damping [1/s] of the free nodes, a damping
@@ -26,9 +26,9 @@
 # of the springs: cd_tether, and the air density at the ground, rho_0 at temp_ref [°C] scaled to
 # 15 °C, falling off with the height above height_gnd (0 m if not given) as in AtmosphericModels.jl.
 #
-# With the argument `bench`, as bin/bench.py passes it, the spring law is that of saddle/mesh.jl
-# (unit values divided by the rest length, no drag, no mass of the springs), the rest lengths are
-# those of SADDLE_REST
+# With the argument `bench`, as bin/bench.py passes it, the model is that of saddle/mesh.jl (no
+# drag, no mass of the springs, world-frame damping in Ns/m), the rest lengths are those of
+# SADDLE_REST
 # (see saddle/mesh.jl: 0.98 times the start length by default), the tolerances TOL (1e-6 if not
 # set), the first step 1e-4 s and the flight DURATION (5 s), as in saddle/saddle_casadi.jl, so
 # that saddle_gridsize<g>.yaml gives its result with grid size g within the tolerance (for g = 3

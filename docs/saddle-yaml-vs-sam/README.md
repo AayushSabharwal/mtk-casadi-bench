@@ -8,6 +8,10 @@ Julia) and SymbolicAWEModels.jl's `examples/saddle_form.jl` fly the same model, 
 and `world_frame_damping` per unit mass. Both use the settings of `settings.yaml`: FBDF, tolerance
 0.01, `sample_freq` 20 Hz, a stop at every sample, 100 steps (5 s).
 
+The last section, [The array version of MTK](#the-array-version-of-mtk), compares
+SymbolicAWEModels.jl after PR #557, with the spring law divided by the rest length, with
+[saddle/saddle_from_yaml_mtk.jl](../../saddle/saddle_from_yaml_mtk.jl), with empty caches.
+
 ## Setup
 
 - SymbolicAWEModels.jl at `origin/main` 3ff3f243 (v0.20.0), in its own project, timed with
@@ -355,6 +359,88 @@ edits in SymbolicAWEModels.jl. It gives about the same gain: a process takes 27.
 the same session (mean of two runs). It would be a breaking change of KiteUtils. It is not pursued, and
 the tests of SymbolicAWEModels.jl were not completed with it.
 
+## The array version of MTK
+
+[saddle/saddle_from_yaml_mtk.jl](../../saddle/saddle_from_yaml_mtk.jl) flies the same files as
+`saddle_from_yaml.jl`, with ModelingToolkit instead of CasADi: two array equations whose right-hand
+side is a registered Julia kernel that walks the springs, the Jacobian of each spring from
+ForwardDiff, added into a sparse pattern planned once, FBDF with KLU. It runs on Julia 1.14.
+
+Both now use the spring law of SymbolicAWEModels.jl's PR #557 (merged as 1cdde456): the unit
+stiffness and damping divided by the rest length. The YAML mode of `saddle_from_yaml.jl` and
+`saddle_from_yaml_mtk.jl` was changed to it at the same time.
+
+### Setup
+
+- SymbolicAWEModels.jl `main` at 1cdde456 (v0.20.0 with PR #557), in its own project, timed with
+  [saddle/sam_saddle_bench.jl](../../saddle/sam_saddle_bench.jl). Precompile workload off (its
+  `LocalPreferences.toml`), `MonolithBackend`.
+- Julia 1.14.0-rc1 (`1.14+opt`) for both, FBDF, `prestretch: true` as above, 2026-12-22.
+- **Empty caches:** one new process per tool and grid size, with Julia's code cache off
+  (`JULIA_OBJCACHE=0`), and for SymbolicAWEModels.jl a fresh copy of the data directory, so no
+  model cache. So unlike the sections above, every build of SymbolicAWEModels.jl pays for compiling
+  its pipeline, not only the first of a process.
+- Three rounds; in each, for g = 3, 4 and 5 in turn, SymbolicAWEModels.jl and then
+  `saddle_from_yaml_mtk.jl`. The tables give the mean of the three rounds. Between the rounds the
+  builds differ by at most 0.2 s, and the flights by at most 3 %.
+- Not pinned to a core.
+
+### Results
+
+Both take 100 steps with 0 rejected for every g. At g = 4 node 5 ends at
+[1.72884, 1.72884, 2.32534] m in SymbolicAWEModels.jl and at [1.728839664, 1.728839664, 2.32533965]
+m in `saddle_from_yaml_mtk.jl` (and in `saddle_from_yaml.jl`, to all nine digits).
+
+**Build and first flight with empty caches** [s]. The build of SymbolicAWEModels.jl is everything
+from `Settings("system.yaml")` to `init!`; that of `saddle_from_yaml_mtk.jl` reading the mesh, the
+MTK system and the problem. `using` of SymbolicAWEModels.jl took 3.4 s in every run; the MTK
+script does not time its `using` on its own, it is part of the wall time.
+
+| g | states | SymbolicAWEModels.jl | `saddle_from_yaml_mtk.jl` | wall time, SymbolicAWEModels.jl | wall time, `saddle_from_yaml_mtk.jl` |
+|---:|---:|---:|---:|---:|---:|
+| 3 | 30 | 49.0 + 0.95 | 1.95 + 1.77 | 54.8 | 8.1 |
+| 4 | 78 | 51.0 + 0.98 | 1.95 + 1.80 | 56.9 | 8.1 |
+| 5 | 150 | 53.5 + 0.97 | 1.93 + 1.80 | 59.9 | 8.0 |
+
+The wall time is that of the whole process: loading the packages, build, first flight, and the
+repeated flights (five builds and flights for SymbolicAWEModels.jl, 20 flights for the MTK script).
+
+**Flight of 5 s** [ms]:
+
+| g | states | SymbolicAWEModels.jl (best of 5) | `saddle_from_yaml_mtk.jl` (best of 20) | ratio |
+|---:|---:|---:|---:|---:|
+| 3 | 30 | 0.457 | 0.17 | 2.7 |
+| 4 | 78 | 1.085 | 0.30 | 3.6 |
+| 5 | 150 | 2.380 | 0.53 | 4.5 |
+
+The time of `saddle_from_yaml_mtk.jl` is 100 steps times its time per step (1.7, 3.0 and 5.3 µs).
+
+- With empty caches, a build of SymbolicAWEModels.jl takes 49 to 54 s, nearly all of it compile
+  time (48.6 to 52.4 s), and grows by about 2 s per grid size. The MTK script builds in 1.9 to 2.0
+  s and flies the first time in 1.8 s, the same for every g: its code does not depend on the mesh
+  size, and MTK compiles no Jacobian.
+- A whole process takes 8 s with the MTK script and 55 to 60 s with SymbolicAWEModels.jl.
+- The flight is 2.7 to 4.5 times faster with the MTK script, the more the larger the mesh, about
+  the ratios of CasADi from Julia above (2.7 to 4.3). At g = 4, `saddle_from_yaml.jl` (Julia 1.13,
+  one run, same law) takes 0.34 ms, the MTK script 0.30 ms.
+- The flights of SymbolicAWEModels.jl are about 20 % faster than those of `main` before PR #557 on
+  Julia 1.14 above (0.59, 1.37 and 2.97 ms at 9aa80613). Why was not looked into.
+- A later build in the same process takes SymbolicAWEModels.jl 0.03, 0.07 and 0.14 s (g = 3, 4, 5),
+  with the model it wrote in the first build.
+
+**With `prestretch: false`** (rest length 0.01 m, the files as they are). With the rest-length law
+the springs are now stiff (2400 N/m) and the problem too: at g = 4, one run each,
+
+| | steps | node 5 at t = 5 s [m] | flight of 5 s |
+|---|---|---|---|
+| SymbolicAWEModels.jl (Julia 1.14) | 992, 87 rejected | [1.666468, 1.666468, 1.388717] | 16.6 ms |
+| `saddle_from_yaml_mtk.jl` (Julia 1.14) | 951, 65 rejected | [1.666468861, 1.666468861, 1.388724568] | 6.1 ms |
+| `saddle_from_yaml.jl` (Julia 1.13) | 929, 65 rejected | [1.666470737, 1.666470737, 1.388716334] | 7.2 ms |
+
+The three take different steps: on this stiff problem the rounding of sums taken in a different
+order changes the step size control. The final positions agree to 8e-6 m, well within the
+tolerance of 0.01.
+
 ## Reproduce
 
 ```bash
@@ -375,5 +461,13 @@ JULIA_OBJCACHE=0 julia +1.14+opt --project=$SAM saddle/sam_saddle_bench.jl $S/sa
 # KernelBackend: call SymbolicAWEModels.default_backend!(KernelBackend()) before `main` in the script
 for g in 3 4 5; do
     julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl $S/yaml/saddle_gridsize$g.yaml fbdf
+done
+# The array version of MTK, with empty caches: SymbolicAWEModels.jl at 1cdde456 (PR #557), one
+# process per grid size, each with a fresh data directory (no model cache); three rounds
+export JULIA_OBJCACHE=0
+for g in 3 4 5; do
+    D=$(mktemp -d); cp $S/sam/{system,settings}.yaml $S/sam/saddle_gridsize$g.yaml $D/
+    julia +1.14+opt --project=$SAM saddle/sam_saddle_bench.jl $D $g
+    julia +1.14+opt --project=saddle saddle/saddle_from_yaml_mtk.jl $S/yaml/saddle_gridsize$g.yaml fbdf
 done
 ```

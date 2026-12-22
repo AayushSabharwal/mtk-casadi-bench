@@ -54,9 +54,9 @@ end
 """The mesh of a mesh file (its nodes' start positions, which of them are free, numbered in the
 order of the file, and its springs, as pairs of one-based node indices) with the parameters of
 `saddle`, and the keyword arguments of `casadi_problem` and `mtk_problem`: the masses of the free
-nodes, `gravity`, `duration`, `current_length` and `drag`. With `spring_mass` [kg/m], the mass per
-length of the springs, each free node also carries half the mass of each of its springs."""
-function read_mesh(file, saddle; gravity, duration, current_length, drag, spring_mass = 0.0)
+nodes, `gravity`, `duration`, `drag` and `damping_per_mass`. With `spring_mass` [kg/m], the mass
+per length of the springs, each free node also carries half the mass of each of its springs."""
+function read_mesh(file, saddle; gravity, duration, drag, damping_per_mass, spring_mass = 0.0)
     data = YAML.load_file(file)
     offset = get(data, "one_based", true) ? 0 : 1
     nodes = data["nodes"]
@@ -79,8 +79,7 @@ function read_mesh(file, saddle; gravity, duration, current_length, drag, spring
     for ((a, b), rest) in zip(mesh.springs, mesh.rest), node in (a, b)
         free[node] > 0 && (masses[free[node]] += spring_mass * rest / 2)
     end
-    return mesh, (; masses, gravity, duration, current_length, drag,
-                  damping_per_mass = current_length)
+    return mesh, (; masses, gravity, duration, drag, damping_per_mass)
 end
 
 """The case given by the command line `args` ([file.yaml] [solver] [bench]) and the files in
@@ -104,12 +103,12 @@ function yaml_case(args, directory = joinpath(@__DIR__, "data"))
     # the grid size, from the file name, for bin/bench.py; the file name for other files
     m = match(r"gridsize(\d+)\.yaml$", basename(file))
     grid = m === nothing ? basename(file) : parse(Int, m[1])
-    # the spring law and drag of SymbolicAWEModels.jl, or with bench the law of mesh.jl, no drag
-    current_length = !bench
+    # the drag of the springs and the world-frame damping per unit mass of SymbolicAWEModels.jl,
+    # or with bench no drag and the damping [Ns/m] of mesh.jl
     drag = bench || settings.cd_tether == 0 ? nothing :
            (; settings.rho0, settings.height_gnd, cd = settings.cd_tether, diameter)
     spring_mass = bench ? 0.0 : settings.rho_tether * π * (diameter / 2)^2
     return (; file, solver_name, bench, saddle, fly_options, rest_label, grid,
             suffix = bench ? "_bench" : "",
-            mesh_options = (; gravity, duration, current_length, drag, spring_mass))
+            mesh_options = (; gravity, duration, drag, damping_per_mass = !bench, spring_mass))
 end

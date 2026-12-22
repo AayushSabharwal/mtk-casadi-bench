@@ -634,8 +634,8 @@ for the chain, and the block LU does not apply, so all variants use KLU.
 
 - `prestretch` (the default): l0 = 0.98 times each spring's length at the start, a 2 % pre-stretch,
   as in the first version of `saddle_form.jl` (August 2025). With rest lengths close to the
-  springs' lengths, our spring law (stiffness 24 N / l0) and that of SymbolicAWEModels.jl
-  (24 N / len, with len the current length) nearly agree: at g = 4, SymbolicAWEModels.jl (FBDF,
+  springs' lengths, our spring law (stiffness 24 N / l0) and that of SymbolicAWEModels.jl before
+  its PR #557 (24 N / len, with len the current length) nearly agree: at g = 4, SymbolicAWEModels.jl (FBDF,
   1e-6) gives a maximum and mean displacement of 0.1955 and 0.0732 m, ours 0.1956 and 0.0732 m,
   and the probe node agrees to 1.2e-4 m.
 - `example`: l0 = 0.01 m for every spring, as the current `examples/saddle_form.jl`. The springs
@@ -659,28 +659,31 @@ for the chain, and the block LU does not apply, so all variants use KLU.
 **The YAML mode.** Without `bench`, `saddle/saddle_from_yaml.jl` flies the model of
 SymbolicAWEModels.jl's `examples/saddle_form.jl`, with every value from the files in
 [saddle/data/](saddle/data/) (copies of its `data/saddle_form/`): the unit stiffness and damping
-divided by the current length of a spring, not its rest length; the air drag of the springs
+divided by the rest length of a spring, as SymbolicAWEModels.jl does since its PR #557 (before,
+it divided them by the current length); the air drag of the springs
 (`cd_tether`) and their mass (`rho_tether`), half on each end; and `world_frame_damping` as a
 damping per unit mass [1/s]. The tolerances (0.01) and `sample_freq` (20 Hz) come from
 `settings.yaml`. Like `next_step!` of SymbolicAWEModels.jl, which calls
 `step!(integrator, 1/sample_freq, true)`, the solver stops at every sample (`tstops` every
-1/`sample_freq`), so both take the same steps. At g = 4 (Julia 1.13, FBDF, one run, not pinned to
-a core):
+1/`sample_freq`). At g = 4 (FBDF, one run, not pinned to a core; SymbolicAWEModels.jl at
+1cdde456 and `saddle_from_yaml_mtk.jl` on Julia 1.14.0-rc1, `saddle_from_yaml.jl` on 1.13.5):
 
 | `prestretch` | | steps | node 5 at t = 5 s [m] | flight of 5 s |
 |---|---|---|---|---|
-| `false` (rest length 0.01 m) | SymbolicAWEModels.jl | 117, 3 rejected | [1.751229, 1.751229, 1.394759] | 2.06 ms |
-| | `saddle_from_yaml.jl` | 117, 3 rejected | [1.751228781, 1.751228781, 1.394758734] | 0.62 ms |
-| `true` (0.98 times the start length) | SymbolicAWEModels.jl | 100, 0 rejected | [1.728879, 1.728879, 2.325285] | 1.50 ms |
-| | `saddle_from_yaml.jl` | 100, 0 rejected | [1.728879116, 1.728879116, 2.325284634] | 0.40 ms |
+| `false` (rest length 0.01 m) | SymbolicAWEModels.jl | 992, 87 rejected | [1.666468, 1.666468, 1.388717] | 16.6 ms |
+| | `saddle_from_yaml.jl` | 929, 65 rejected | [1.666470737, 1.666470737, 1.388716334] | 7.2 ms |
+| | `saddle_from_yaml_mtk.jl` | 951, 65 rejected | [1.666468861, 1.666468861, 1.388724568] | 6.1 ms |
+| `true` (0.98 times the start length) | SymbolicAWEModels.jl | 100, 0 rejected | [1.72884, 1.72884, 2.32534] | 1.09 ms |
+| | `saddle_from_yaml.jl` | 100, 0 rejected | [1.728839664, 1.728839664, 2.32533965] | 0.34 ms |
+| | `saddle_from_yaml_mtk.jl` | 100, 0 rejected | [1.728839664, 1.728839664, 2.32533965] | 0.30 ms |
 
-`saddle_from_yaml_mtk.jl` gives the same steps and the same final positions to all nine digits
-as `saddle_from_yaml.jl` (g = 3 to 5, FBDF and Rodas5P, with and without `bench`).
-
-At tolerance 1e-8, node 5 agrees with SymbolicAWEModels.jl to the six digits it prints, for both
-values of `prestretch`. SymbolicAWEModels.jl's time is the best of five flights, each of a
-freshly built model loaded from its cache; its first build takes 75 s
-(14 s with its precompile workload on).
+With the rest length of 0.01 m, the springs are stiff (2400 N/m), and so is the problem: the three
+take different steps, as the rounding of sums taken in a different order changes the step size
+control, but end within 8e-6 m of each other, well within the tolerance of 0.01. With
+`prestretch: true` they take the same steps. `saddle_from_yaml_mtk.jl` and `saddle_from_yaml.jl`
+agree to all nine digits there, and also with `bench` (g = 3 to 5, FBDF and Rodas5P).
+SymbolicAWEModels.jl's time is the best of five flights, each of a freshly built model loaded from
+its cache.
 
 MTK with the generated Jacobian is left out: at g = 10 it took 52 s for build and first solve
 (6.6 + 45.7 s), against 5.6 s without, for the same time per step.
@@ -796,7 +799,12 @@ CasADi from Julia (0.41 against 1.43 ms at g = 4), and a run takes 13 s in all, 
 g = 3 to 5 in SymbolicAWEModels.jl with its model cache present (168 s without it).
 With its precompile workload on, which is off by default, these are 52 and 68 s. See
 [docs/saddle-yaml-vs-sam/](docs/saddle-yaml-vs-sam/README.md) and the script
-[saddle/sam_saddle_bench.jl](saddle/sam_saddle_bench.jl).
+[saddle/sam_saddle_bench.jl](saddle/sam_saddle_bench.jl). Those runs used the spring law before PR #557.
+With it, and with empty caches (no model cache, no code cache, one process per grid size, Julia
+1.14), `saddle/saddle_from_yaml_mtk.jl` builds and flies the first time in 3.8 s against 50 to 55
+s, a whole process takes 8 s against 55 to 60 s, and the flight is 2.7 to 4.5 times faster (0.30
+against 1.09 ms at g = 4); see
+[the array version of MTK](docs/saddle-yaml-vs-sam/README.md#the-array-version-of-mtk).
 
 ### Caveats
 

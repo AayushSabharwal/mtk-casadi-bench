@@ -30,15 +30,13 @@ include(joinpath(@__DIR__, "jacobian_plan.jl"))
 include(joinpath(@__DIR__, "read_yaml.jl"))
 
 """The right-hand side of the velocities, as a callable struct: the mesh, the inverse masses
-[1/kg] and world-frame damping [Ns/m] of the free nodes, gravity [m/s², in -z], the spring law
-(`current_length`, see `spring_kernel` in saddle/saddle_casadi.jl) and the air drag of the springs
-(`nothing`, or (rho0, height_gnd, cd, diameter))."""
+[1/kg] and world-frame damping [Ns/m] of the free nodes, gravity [m/s², in -z] and the air drag
+of the springs (`nothing`, or (rho0, height_gnd, cd, diameter))."""
 struct SaddleKernel{Drag}
     mesh::Mesh
     inv_mass::Vector{Float64}
     damping::Vector{Float64}
     gravity::Float64
-    current_length::Bool
     drag::Drag
 end
 
@@ -52,7 +50,6 @@ Base.@propagate_inbounds function spring_forces(k::SaddleKernel, s, inputs)
     len = norm(delta)
     unit = delta / len
     tension = m.stiffness[s] * (len - m.rest[s]) + m.damping[s] * dot(vel_b - vel_a, unit)
-    k.current_length && (tension *= m.rest[s] / len)
     pull = tension * unit
     k.drag === nothing && return [pull; -pull]
     drag = k.drag
@@ -157,12 +154,12 @@ end
 saddle/saddle_casadi.jl: MTK's right-hand side of the kernel, the Jacobian of `SaddleJacobian`,
 and the free nodes at rest at their start positions."""
 function mtk_problem(saddle, m::Mesh; masses = fill(saddle.mass, count(>(0), m.free)),
-                     gravity = 0.0, duration = DURATION, current_length = false,
-                     drag = nothing, damping_per_mass = false)
+                     gravity = 0.0, duration = DURATION, drag = nothing,
+                     damping_per_mass = false)
     nfree = count(>(0), m.free)
     length(masses) == nfree || throw(ArgumentError("need one mass for each of the $nfree free nodes"))
     damping = damping_per_mass ? saddle.drag .* masses : fill(saddle.drag, nfree)
-    kernel = SaddleKernel(m, 1 ./ masses, damping, Float64(gravity), current_length, drag)
+    kernel = SaddleKernel(m, 1 ./ masses, damping, Float64(gravity), drag)
     sys, position, velocity = saddle_system(kernel, nfree)
     # the state layout that the Jacobian assumes
     expected = [vec(collect(position)); vec(collect(velocity))]
