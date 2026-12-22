@@ -2,7 +2,9 @@
 # the comparison with saddle/saddle_from_yaml.jl in docs/saddle-yaml-vs-sam/. For each grid size g:
 # the first build (SymbolicAWEModel and init!, which compiles the model or loads it from the model
 # cache in the data directory) and the first flight of n_steps calls of next_step!, then the best
-# of five builds and of five flights, each flight with a freshly built model.
+# of five builds and of five flights, each flight with a freshly built model. The build and the
+# flight are called through `invokelatest`, so that their compile time, type inference included,
+# is timed with them, not when `main` is compiled.
 #
 # Runs in the project of SymbolicAWEModels.jl, whose examples/saddle_form.jl gives `load_saddle`
 # and `PRESTRETCH`; the data directory holds system.yaml, settings.yaml and saddle_gridsize<g>.yaml:
@@ -52,23 +54,35 @@ function fly!(sam, n)
     end
 end
 
+"""The seconds `f(args...)` takes and of them the seconds of compile, and its value. `f` is
+called through `invokelatest`, so that its type inference happens within the timing and not
+when the caller is compiled."""
+function timed(f, args...)
+    compile = Base.cumulative_compile_time_ns()[1]
+    start = time()
+    value = Base.invokelatest(f, args...)
+    return time() - start, (Base.cumulative_compile_time_ns()[1] - compile) / 1e9, value
+end
+
 function main(dir, grids)
+    Base.cumulative_compile_timing(true)
     set_data_path(dir)
     for g in grids
         file = joinpath(dir, "saddle_gridsize$g.yaml")
-        local sam, n
-        first_build = @elapsed ((sam, _, n) = build(file))
-        first_flight = @elapsed fly!(sam, n)
+        first_build, build_compile, (sam, _, n) = timed(build, file)
+        first_flight, flight_compile, _ = timed(fly!, sam, n)
         probe = run_value(sam, :points, 5, :pos_w)
         stats = sam.integrator.stats
         best_build, best_flight = Inf, Inf
         for _ in 1:5
-            seconds = @elapsed (model = first(build(file)))
+            seconds, _, (model, _, _) = timed(build, file)
             best_build = min(best_build, seconds)
-            best_flight = min(best_flight, @elapsed fly!(model, n))
+            best_flight = min(best_flight, first(timed(fly!, model, n)))
         end
-        println("g = $g: first build $(round(first_build; digits = 2)) s, ",
-                "first flight $(round(first_flight; digits = 3)) s, ",
+        println("g = $g: first build $(round(first_build; digits = 2)) s ",
+                "(compile $(round(build_compile; digits = 1)) s), ",
+                "first flight $(round(first_flight; digits = 3)) s ",
+                "(compile $(round(flight_compile; digits = 1)) s), ",
                 "build (best of 5) $(round(best_build; digits = 3)) s, ",
                 "flight (best of 5) $(round(1e3best_flight; digits = 3)) ms, ",
                 "$(stats.naccept) steps, $(stats.nreject) rejected, ",

@@ -11,11 +11,15 @@ and `world_frame_damping` per unit mass. Both use the settings of `settings.yaml
 ## Setup
 
 - SymbolicAWEModels.jl at `origin/main` 3ff3f243 (v0.20.0), in its own project, timed with
-  [saddle/sam_saddle_bench.jl](../../saddle/sam_saddle_bench.jl): no GLMakie, no replay. One
-  process for g = 3, 4 and 5 in turn, so the cost of compiling SymbolicAWEModels.jl's pipeline
-  in a new process falls on g = 3.
+  [saddle/sam_saddle_bench.jl](../../saddle/sam_saddle_bench.jl): no GLMakie, no replay. The
+  build and the flight are called through `invokelatest`, so their type inference is timed with
+  them. One process for g = 3, 4 and 5 in turn, so the cost of compiling SymbolicAWEModels.jl's
+  pipeline in a new process falls on g = 3.
 - `saddle_from_yaml.jl`: one process per grid size, `casadi_jl` project, FBDF, KLU.
-- Julia 1.13.5, one run of each, not pinned to a core, 2026-12-22.
+- Julia 1.13.5, one run of each, not pinned to a core, 2026-12-22. The build times of
+  SymbolicAWEModels.jl were measured again the same day, after a fix of the script: it had
+  inferred most of the first build before starting the clock (74.8 instead of 117.0 s at g = 3
+  without the model cache, 35.0 instead of 75.1 s with it).
 - Both read copies of the mesh files with `prestretch: false` changed to `true`; the meshes and
   `settings.yaml` of [saddle/data/](../../saddle/data/) and of SymbolicAWEModels.jl's
   `data/saddle_form/` are the same apart from that line.
@@ -39,20 +43,25 @@ Both take 100 steps with 0 rejected for every g. At g = 4 node 5 ends at
 The time of `saddle_from_yaml.jl` is 100 steps times its time per step, the best of REPEATS
 flights.
 
-**Build and first flight** [s]:
+**Build and first flight** [s]. The build of SymbolicAWEModels.jl is everything from
+`Settings("system.yaml")` to `init!`; that of `saddle_from_yaml.jl` the mesh, the CasADi
+functions and the problem:
 
 | | SymbolicAWEModels.jl, no model cache | SymbolicAWEModels.jl, model cache present | saddle_from_yaml.jl |
 |---|---:|---:|---:|
-| `using` | 8.8 | 8.8 | |
-| g = 3 | 74.8 + 1.9 | 35.0 + 2.1 | 3.1 + 2.7 |
-| g = 4 | 13.6 + 1.2 | 9.7 + 1.1 | 3.1 + 2.6 |
-| g = 5 | 18.2 + 1.2 | 13.2 + 1.2 | 3.1 + 2.7 |
-| wall time of the process | 163 (g = 3, 4, 5) | 112 (g = 3, 4, 5) | 13.3 to 13.5 (each g) |
+| `using` | 8.7 | 8.9 | |
+| g = 3 | 117.0 + 2.5 | 75.1 + 2.2 | 3.1 + 2.7 |
+| g = 4 | 13.7 + 1.2 | 9.8 + 1.2 | 3.1 + 2.6 |
+| g = 5 | 18.4 + 1.2 | 13.1 + 1.2 | 3.1 + 2.7 |
+| wall time of the process | 168 (g = 3, 4, 5) | 115 (g = 3, 4, 5) | 13.3 to 13.5 (each g) |
 
-- A later build in the same process takes SymbolicAWEModels.jl 0.06, 0.10 and 0.24 s (g = 3, 4,
+- In SymbolicAWEModels.jl, 87 to 100 % of each first build and first flight is compile time.
+- A later build in the same process takes SymbolicAWEModels.jl 0.06, 0.09 and 0.22 s (g = 3, 4,
   5), with the model loaded from its cache.
-- With the model cache present, SymbolicAWEModels.jl still needs 35 s at g = 3 in a new process:
-  most of its cost is compiling its pipeline once per process, and each model adds a few seconds.
+- With the model cache present, SymbolicAWEModels.jl still needs 75 s at g = 3 in a new process:
+  most of its cost is compiling its pipeline once per process, and each further mesh size adds
+  10 to 13 s. Where this time goes is in
+  [SymbolicAWEModels.jl#562](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/issues/562).
 - The build of `saddle_from_yaml.jl` includes CasADi's C code generation and compile, and does not
   grow from g = 3 to 5.
 - The flight of SymbolicAWEModels.jl grows faster with g than that of the CasADi kernel with KLU,
