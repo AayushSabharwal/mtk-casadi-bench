@@ -185,6 +185,11 @@ function benchmark(n, backend; tol = 1.0e-6, repeats = 20)
     SciMLBase.successful_retcode(sol) || error("flight failed at t = $(sol.t[end]): $(sol.retcode)")
     flight = minimum(@elapsed(fly(prob, alg; tol)) for _ in 1:repeats)
     tip = sol.u[end][nodes[1:3, end]]
+    if haskey(ENV, "STATE_FILE")  # the positions of all masses at t = 5 s, one line each (work precision)
+        open(ENV["STATE_FILE"], "w") do io
+            foreach(k -> println(io, join(sol.u[end][nodes[1:3, k]], " ")), axes(nodes, 2))
+        end
+    end
     residual = similar(prob.u0)
     f = prob.f
     f(residual, prob.du0, prob.u0, prob.p, 0.0)
@@ -209,5 +214,6 @@ if abspath(PROGRAM_FILE) == @__FILE__
     n = isempty(ARGS) ? 20 : parse(Int, ARGS[1])
     backend = length(ARGS) < 2 ? "block" : ARGS[2]
     tol = parse(Float64, get(ENV, "TOL", "1e-6"))
-    benchmark(n, backend; tol)
+    repeats = parse(Int, get(ENV, "REPEATS", "20"))
+    benchmark(n, backend; tol, repeats)
 end
