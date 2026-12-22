@@ -322,6 +322,32 @@ Julia 1.14.0-rc1 (`1.14+opt`), precompile workload on, model cache present, code
 - A model file serialized with the first commit does not load any more. There is a warning, the model is
   rebuilt and its file overwritten.
 
+**After a clean-up of the branch.** The next commit (00779c33) passes the `SysState` to every reader of
+the run's values, instead of keeping a second method for it. It is compared with `main` (9aa80613, with
+the same `src/` as 02e173bd), run alternately with the same setup; the mean of three runs. Build and
+first flight [s]:
+
+| | Monolith, `main` | Monolith, branch | Kernel, `main` | Kernel, branch |
+|---|---:|---:|---:|---:|
+| g = 3 | 9.1 + 0.8 | 9.2 + 0.8 | 8.3 + 0.6 | 7.8 + 0.5 |
+| g = 4 | 6.6 + 0.7 | 3.1 + 0.7 | 4.9 + 0.3 | 0.7 + 0.3 |
+| g = 5 | 9.8 + 0.7 | 5.3 + 0.7 | 4.9 + 0.3 | 0.8 + 0.3 |
+| wall time of the process | 34.1 | 26.2 | 25.2 | 16.4 |
+
+**Flight of 5 s** [ms], the mean over three processes of the best of five flights:
+
+| g | Monolith, `main` | Monolith, branch | Kernel, `main` | Kernel, branch |
+|---:|---:|---:|---:|---:|
+| 3 | 0.59 | 0.59 | 0.76 | 0.76 |
+| 4 | 1.37 | 1.36 | 1.46 | 1.44 |
+| 5 | 2.97 | 2.99 | 2.46 | 2.44 |
+
+- The flights are no longer slower than on `main`: they differ by less than 2 %, within the scatter
+  between the runs. The steps and final positions are the same.
+- The gain of the builds stays, for g = 4 and 5 with both backends.
+- All 269 checks in 8 test files pass, those of `test_getter_allocations.jl` included. The whole test
+  suite was not run.
+
 **The alternative: `SysState` without sizes.** A version of KiteUtils whose `SysState` has plain
 `Vector` columns, so that its type is the same for all models, was tested with 02e173bd and two small
 edits in SymbolicAWEModels.jl. It gives about the same gain: a process takes 27.0 s with the
