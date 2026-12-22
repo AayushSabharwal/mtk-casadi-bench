@@ -68,6 +68,34 @@ functions and the problem:
   so the ratio grows from 2.7 to 4.3.
 - Not counted: precompiling SymbolicAWEModels.jl after a change of its source (23 s here).
 
+## SymbolicAWEModels.jl on Julia 1.14
+
+The same runs of SymbolicAWEModels.jl (`origin/main` 3ff3f243) on Julia 1.14.0-rc1 (juliaup
+channel `1.14+opt`), with and without its on-disk cache of compiled code (`JULIA_OBJCACHE_PATH`;
+"code cache" below), on the same day and machine. `saddle_from_yaml.jl` stays on Julia 1.13.5:
+CasADiNative.jl does not support 1.14 yet. One process per column, for g = 3, 4 and 5 in turn.
+
+**Build and first flight** [s]:
+
+| | 1.13.5, no model cache | 1.13.5, model cache | 1.14, no cache | 1.14, model cache | 1.14, code cache | 1.14, both caches |
+|---|---:|---:|---:|---:|---:|---:|
+| `using` | 8.7 | 8.9 | 4.3 | 4.4 | 2.6 | 2.6 |
+| g = 3 | 117.0 + 2.5 | 75.1 + 2.2 | 74.1 + 1.2 | 49.6 + 1.3 | 33.0 + 0.3 | 24.6 + 0.3 |
+| g = 4 | 13.7 + 1.2 | 9.8 + 1.2 | 8.9 + 0.7 | 7.3 + 0.8 | 3.7 + 0.1 | 2.8 + 0.1 |
+| g = 5 | 18.4 + 1.2 | 13.1 + 1.2 | 11.2 + 0.2 | 8.8 + 0.1 | 6.1 + 0.1 | 3.5 + 0.1 |
+| wall time of the process | 168 | 115 | 103 | 75 | 48 | 36 |
+
+- Without its code cache, Julia 1.14 is 1.5 to 1.6 times faster than 1.13.5 here (103 against 168 s
+  without the model cache, 75 against 115 s with it), and loads the package in half the time.
+- The code cache halves the process again: 36 s with both caches, 48 s with the code cache alone.
+  A further mesh size then costs 3 to 6 s instead of 10 to 18 s (1.13.5). The code cache held 17
+  to 29 MB.
+- With both caches, the first model still takes 24.6 s, nearly all of it compile time. That is
+  still twice the 13 s per process of `saddle_from_yaml.jl` on 1.13.5, which includes its C
+  compile.
+- The flights are the same as on 1.13.5: 0.56 to 0.59 ms (g = 3), 1.33 to 1.44 ms (g = 4) and
+  2.95 ms (g = 5), with the same steps and final positions.
+
 ## Reproduce
 
 ```bash
@@ -81,6 +109,9 @@ for g in 3 4 5; do
 done
 julia +1.13 --project=$SAM saddle/sam_saddle_bench.jl $S/sam 3 4 5   # no model cache
 julia +1.13 --project=$SAM saddle/sam_saddle_bench.jl $S/sam 3 4 5   # model cache present
+# Julia 1.14 (SymbolicAWEModels.jl instantiated for it), each with a fresh copy of $S/sam for no
+# model cache, and an empty or filled directory as code cache:
+JULIA_OBJCACHE_PATH=$(mktemp -d) julia +1.14+opt --project=$SAM saddle/sam_saddle_bench.jl $S/sam 3 4 5
 for g in 3 4 5; do
     julia +1.13 --project=casadi_jl saddle/saddle_from_yaml.jl $S/yaml/saddle_gridsize$g.yaml fbdf
 done
