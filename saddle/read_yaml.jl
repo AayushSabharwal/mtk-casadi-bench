@@ -102,7 +102,7 @@ function yaml_case(args, directory = joinpath(@__DIR__, "data"))
     rest_label = bench ? SADDLE_REST : saddle.rest > 0 ? "rest_length" : "prestretch"
     # the grid size, from the file name, for bin/bench.py; the file name for other files
     m = match(r"gridsize(\d+)\.yaml$", basename(file))
-    grid = m === nothing ? basename(file) : parse(Int, m[1])
+    grid = m === nothing ? basename(file) : parse(Int, something(m[1]))
     # the drag of the springs and the world-frame damping per unit mass of SymbolicAWEModels.jl,
     # or with bench no drag and the damping [Ns/m] of mesh.jl
     drag = bench || settings.cd_tether == 0 ? nothing :

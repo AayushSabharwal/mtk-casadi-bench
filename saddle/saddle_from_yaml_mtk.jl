@@ -23,6 +23,7 @@ using ModelingToolkit, ForwardDiff, LinearAlgebra, SparseArrays, StaticArrays
 using OrdinaryDiffEqRosenbrock, OrdinaryDiffEqBDF, LinearSolve, KLU
 using ModelingToolkit: t_nounits as t, D_nounits as D
 using ModelingToolkit.Symbolics: @register_array_symbolic
+using ModelingToolkit.Symbolics.SymbolicUtils: Unknown
 using ModelingToolkit.SymbolicIndexingInterface: variable_index
 include(joinpath(@__DIR__, "mesh.jl"))
 include(joinpath(@__DIR__, "schur_klu.jl"))
@@ -103,8 +104,13 @@ function (k::SaddleKernel)(position::AbstractMatrix, velocity::AbstractMatrix)
     return force
 end
 
+"""The size of a matrix, symbolic or not; an error if its shape is not known, which the code made
+by @register_array_symbolic allows for."""
+matrix_size(x) = size(x)::NTuple{2, Int}
+matrix_size(::Unknown) = throw(ArgumentError("the size of the matrix must be known"))
+
 @register_array_symbolic (k::SaddleKernel)(position::AbstractMatrix, velocity::AbstractMatrix) begin
-    size = size(position)
+    size = matrix_size(position)
     eltype = promote_type(eltype(position), eltype(velocity))
     ndims = 2
 end
@@ -120,7 +126,7 @@ struct SaddleJacobian{K <: SaddleKernel}
     factors::Matrix{Float64}  # 1 over the mass of each spring Jacobian entry's row (0: fixed)
 end
 
-function (jac::SaddleJacobian)(J, u, p, t)
+function (jac::SaddleJacobian)(J, u, _p, _t)
     k = jac.kernel
     m = k.mesh
     nfree = length(u) ÷ 6
@@ -169,7 +175,7 @@ function mtk_problem(saddle, m::Mesh; masses = fill(saddle.mass, count(>(0), m.f
         jacobian_plan(m, saddle, masses; two_sided = true, damping)
     jac = SaddleJacobian(kernel, kinematic, diagonal, drag_over_mass, places, factors)
     generated = ODEFunction{true}(sys)
-    time_gradient!(dT, u, p, t) = (fill!(dT, 0.0); nothing)  # the system is autonomous
+    time_gradient!(dT, _u, _p, _t) = (fill!(dT, 0.0); nothing)  # the system is autonomous
     f = ODEFunction{true}(generated.f; jac, tgrad = time_gradient!, jac_prototype = pattern,
                           sys = generated.sys, observed = generated.observed)
     u0 = zeros(6nfree)

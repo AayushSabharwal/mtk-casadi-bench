@@ -18,6 +18,7 @@ using StaticArrays: SVector
 using ModelingToolkit, OrdinaryDiffEqBDF, KLU
 using ModelingToolkit: t_nounits as t, D_nounits as D
 using ModelingToolkit.Symbolics: @register_array_symbolic
+using ModelingToolkit.Symbolics.SymbolicUtils: Unknown
 include(joinpath(@__DIR__, "..", "common", "block_lu.jl"))
 
 const REST, STIFFNESS, DAMPING, MASS = 1.0, 1.0e4, 50.0, 0.1
@@ -52,8 +53,13 @@ function acceleration(position, velocity)
     return result
 end
 
+"""The size of a matrix, symbolic or not; an error if its shape is not known, which the code made
+by @register_array_symbolic allows for."""
+matrix_size(x) = size(x)::NTuple{2, Int}
+matrix_size(::Unknown) = throw(ArgumentError("the size of the matrix must be known"))
+
 @register_array_symbolic acceleration(position::AbstractMatrix, velocity::AbstractMatrix) begin
-    size = size(position)
+    size = matrix_size(position)
     eltype = promote_type(eltype(position), eltype(velocity))
     ndims = 2
 end
