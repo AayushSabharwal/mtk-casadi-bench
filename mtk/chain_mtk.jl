@@ -25,31 +25,42 @@ const TOLERANCE = parse(Float64, get(ENV, "TOL", "1e-6"))
 """The chain as a System: states x, y, z and vx, vy, vz of points 1..n; point 0 is the anchor."""
 function chain_system(n)
     @variables x(t)[1:n] y(t)[1:n] z(t)[1:n] vx(t)[1:n] vy(t)[1:n] vz(t)[1:n]
-    pos(k) = k == 0 ? (0.0, 0.0, 0.0) : (x[k], y[k], z[k])
-    vel(k) = k == 0 ? (0.0, 0.0, 0.0) : (vx[k], vy[k], vz[k])
+    _zero = ntuple(Returns(Symbolics.COMMON_ZERO), Val(3))
+    va = a = _zero
     # pull of link k (joining point k - 1 to point k) on point k - 1; point k gets minus it
-    function pull(k)
-        a, b, va, vb = pos(k - 1), pos(k), vel(k - 1), vel(k)
+    pulls = NTuple{3, Symbolics.SymbolicT}[]
+    for i in 1:n
+        b = unwrap.((x[i], y[i], z[i]))
+        vb = unwrap.((vx[i], vy[i], vz[i]))
         delta = b .- a
         len = sqrt(sum(abs2, delta))
-        unit = delta ./ len
-        rate = sum((vb .- va) .* unit)
+        unit = ntuple(i -> delta[i] / len, Val(3))
+        deltav = vb .- va
+        rate = sum(deltav .* unit)
         tension = STIFFNESS * (len - REST) + DAMPING * rate
-        return tension .* unit ./ MASS
+        pull = unit .* (tension / MASS,)
+        push!(pulls, pull)
+        a = b
+        va = vb
     end
-    pulls = [pull(k) for k in 1:n]
     eqs = Equation[]
     for k in 1:n
         # point k: pulled by link k (as point b: minus) and link k + 1 (as point a: plus)
-        acc = (0.0, 0.0, GRAVITY) .- pulls[k] .+ (k < n ? pulls[k + 1] : (0.0, 0.0, 0.0))
-        push!(eqs, D(x[k]) ~ vx[k], D(y[k]) ~ vy[k], D(z[k]) ~ vz[k])
-        push!(eqs, D(vx[k]) ~ acc[1], D(vy[k]) ~ acc[2], D(vz[k]) ~ acc[3])
+        cur = pulls[k]
+        nxt = k < n ? pulls[k + 1] : _zero
+        acc = (0.0, 0.0, GRAVITY) .+ nxt .- cur
+        push!(eqs, D(x[k]) ~ vx[k])
+        push!(eqs, D(y[k]) ~ vy[k])
+        push!(eqs, D(z[k]) ~ vz[k])
+        push!(eqs, D(vx[k]) ~ acc[1])
+        push!(eqs, D(vy[k]) ~ acc[2])
+        push!(eqs, D(vz[k]) ~ acc[3])
     end
     @named chain = System(eqs, t)
     return chain, (x, y, z, vx, vy, vz)
 end
 
-n = isempty(ARGS) ? 20 : parse(Int, ARGS[1])
+n::Int = isempty(ARGS) ? 20 : parse(Int, ARGS[1])
 solver_name = length(ARGS) > 1 ? ARGS[2] : "rodas5p"
 method, options... = split(solver_name, "_")
 method in ("rodas5p", "fbdf") && all(in(("fd", "block")), options) ||
